@@ -383,6 +383,7 @@ export class Sim {
   stepPlayer(p, dt) {
     const presses = p.consumePresses();
     p.stateT += dt;
+    p.thrownT = (p.thrownT ?? 99) + dt;
     p.grace = Math.max(0, p.grace - dt);
     p.recover = Math.max(0, p.recover - dt);
     p.honkT = Math.max(0, p.honkT - dt);
@@ -682,7 +683,9 @@ export class Sim {
     e.noGrabT = 0.15;
     if (mode === 'throw') {
       const h = P.throwH * (e.def?.throwMul || 1);
-      e.body.setLinvel({ x: f.x * h + v.x * 0.4, y: P.throwV + Math.max(0, v.y) * 0.3, z: f.z * h + v.z * 0.4 }, true);
+      const aim = this.aimAssist(p, e, f);
+      if (aim) e.body.setLinvel(aim, true);
+      else e.body.setLinvel({ x: f.x * h + v.x * 0.4, y: P.throwV + Math.max(0, v.y) * 0.3, z: f.z * h + v.z * 0.4 }, true);
       e.body.setAngvel({ x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 8 }, true);
       e.thrownBy = p; e.thrownT = 0;
       p.throwSeq++; p.stats.thrown++;
@@ -704,6 +707,27 @@ export class Sim {
     }
     if (e.onReleased) e.onReleased(p, mode);
     if (this.stage && this.stage.onRelease) this.stage.onRelease(p, e, mode);
+  }
+
+  // 던질 때 목표 쪽으로 살짝 보정
+  aimAssist(p, e, f) {
+    if (!this.stage || !this.stage.aimTargets) return null;
+    const list = this.stage.aimTargets(p, e);
+    if (!list || !list.length) return null;
+    const o = e.body.translation();
+    let best = null, bestA = 0.5;
+    for (const tg of list) {
+      const dx = tg.x - o.x, dz = tg.z - o.z;
+      const D = Math.hypot(dx, dz);
+      if (D < 1.2 || D > (tg.max || 13)) continue;
+      const a = Math.acos(clamp((dx * f.x + dz * f.z) / D, -1, 1));
+      if (a < bestA) { bestA = a; best = { tg, dx, dz, D }; }
+    }
+    if (!best) return null;
+    const g = -GRAVITY;
+    const T = clamp(0.36 + best.D * 0.045, 0.4, 0.95);
+    const dy = best.tg.y - o.y;
+    return { x: best.dx / T, y: (dy + 0.5 * g * T * T) / T, z: best.dz / T };
   }
 
   // ─────────── 무거운 물건 (협동) ───────────

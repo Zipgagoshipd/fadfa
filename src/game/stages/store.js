@@ -490,6 +490,7 @@ class StoreLogic {
     this.money -= 3000;
     const t = c.body.translation();
     this.pop(t, '-3,000', 'bad');
+    this.sim.emit({ t: 'sfx', n: 'clown', p: [t.x, t.y, t.z] });
   }
   pop(t, txt, cls) { this.sim.emit({ t: 'pop', p: [t.x, t.y + 1.0, t.z], txt, c: cls }); }
 
@@ -517,6 +518,16 @@ class StoreLogic {
       return true;
     }
     return false;
+  }
+
+  aimTargets(p, e) {
+    if (e.model === 'pigeon') return [{ x: DOOR.x, y: 1.2, z: ARENA.maxZ + 1.5, max: 16 }];
+    if (e.item !== undefined) {
+      const t = p.body.translation();
+      return [{ x: COUNTER.x, y: COUNTER.h + 0.2, z: clamp(t.z, COUNTER.z0 + 0.3, COUNTER.z1 - 0.3) }];
+    }
+    if (e.model === 'restock') return DISP.map((d) => ({ x: d.x, y: d.z < -5 ? 1.2 : 1.6, z: d.item === 'ice' ? 4.0 : d.z < -5 ? d.z - 0.2 : -1.5 }));
+    return null;
   }
 
   pickPigeonTarget(pg) {

@@ -400,6 +400,12 @@ class FarmLogic {
     this.money = (inside - gold) * 1500 + gold * 5000 + (this.sheepIn ? 7000 : 0) + (this.roosterIn ? 5000 : 0);
   }
 
+  aimTargets(p, e) {
+    if (e.kind !== 'npc') return null;
+    const t = p.body.translation();
+    return [{ x: clamp(t.x, PEN.x0 + 1, PEN.x1 - 1), y: 0.5, z: -5.4 }];
+  }
+
   onFellOut(e) { if (e.kind === 'npc') e.body.setTranslation({ x: 0, y: 1, z: 2 }, true); else this.sim.despawn(e); }
 
   hud() {
@@ -441,6 +447,7 @@ export const farm = {
   sub: '시골 농장 · 주말 알바',
   boss: '닭들이 다 탈출했어요 ㅠㅠ\n그리고 양계장인데 양이 없다고\n민원 들어옴. 양도 넣어주세요',
   music: 'farm',
+  stepSfx: 'step_grass',
   camera: { bounds: { minX: -5, maxX: 5, minZ: -2.5, maxZ: 2.5, centerX: 0, centerZ: 0, pull: 0.3 }, minDist: 17, maxDist: 25, pitch: 0.92 },
   buildStatic,
   createView: (ctx, refs) => new FarmView(ctx, refs),

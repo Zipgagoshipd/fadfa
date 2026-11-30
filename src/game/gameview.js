@@ -27,6 +27,7 @@ export class GameView {
     const refs = stage.buildStatic(b, { seed });
     this.stageView = stage.createView ? stage.createView(this.ctx, refs) : null;
     this.camRig.setStage(stage.camera || {});
+    this.ctx.stepSfx = stage.stepSfx || 'step';
     this.stage = stage;
     // 그림자 캐스팅 정리
     group.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });

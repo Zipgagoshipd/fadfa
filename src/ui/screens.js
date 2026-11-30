@@ -338,6 +338,10 @@ export class Screens {
       <div class="qrow"><span>그래픽</span><div class="seg"><button data-q="low">낮음</button><button data-q="medium">중간</button><button data-q="high">높음</button></div></div>
       <div class="qrow"><span>전체 화면</span><div class="seg"><button class="fs">켜기/끄기</button></div></div>
       <div class="keys">${keyLegend()}</div>
+      <div class="credits">
+        <b>음악</b> Kevin MacLeod (incompetech.com) · Monkeys Spinning Monkeys, Local Forecast - Elevator, Run Amok, Fluffing a Duck, Hillbilly Swing, Hall of the Mountain King · CC BY 4.0<br>
+        <b>효과음</b> Freesound.org 사용자들 (CC0), Kenney.nl (CC0) · 자세한 목록은 CREDITS.md
+      </div>
       <div class="row"></div>
     </div></div>`);
     el.querySelectorAll('input[type=range]').forEach((inp) => {

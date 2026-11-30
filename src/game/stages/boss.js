@@ -303,6 +303,11 @@ class BossLogic {
     return false;
   }
 
+  aimTargets(p, e) {
+    if (e.kind !== 'prop' || this.dead) return null;
+    return [{ x: this.bx, y: 3.4, z: this.bz + 0.6, max: 16 }];
+  }
+
   onCollision(a, b) {
     for (const [x, y] of [[a, b], [b, a]]) {
       if (y !== this.boss || this.dead) continue;

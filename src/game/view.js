@@ -97,6 +97,8 @@ const starGeo = (() => {
   return new THREE.ExtrudeGeometry(s, { depth: 0.03, bevelEnabled: false });
 })();
 const starMat = new THREE.MeshBasicMaterial({ color: 0xffe14a });
+const _eul = new THREE.Euler();
+const _tagV = new THREE.Vector3();
 
 export class PlayerView {
   constructor(ctx, ev) {
@@ -185,8 +187,8 @@ export class PlayerView {
     const onGround = !st.carried;
     this.ring.visible = onGround && !this.hidden;
     this.ring.position.set(this.root.position.x, this.groundY + 0.035, this.root.position.z);
-    const e = new THREE.Euler().setFromQuaternion(this.root.quaternion, 'YXZ');
-    this.ring.rotation.y = st.knocked ? this.ring.rotation.y : e.y;
+    _eul.setFromQuaternion(this.root.quaternion, 'YXZ');
+    this.ring.rotation.y = st.knocked ? this.ring.rotation.y : _eul.y;
     const air = clamp((this.root.position.y - P.center - this.groundY) / 3, 0, 1);
     this.ring.scale.setScalar(1 - air * 0.4);
     // 머리 위치
@@ -196,7 +198,7 @@ export class PlayerView {
     const showStars = st.knocked && this.knockedT > 0.35 && st.knockSpeed < 2.5;
     this.stars.visible = showStars && !this.hidden;
     if (showStars) {
-      this.stars.position.copy(this.headPos).add(new THREE.Vector3(0, 0.3, 0));
+      this.stars.position.copy(this.headPos); this.stars.position.y += 0.3;
       this.stars.children.forEach((m, i) => {
         const a = time * 5 + (i / 3) * Math.PI * 2;
         m.position.set(Math.cos(a) * 0.28, Math.sin(a * 2) * 0.04, Math.sin(a) * 0.28);
@@ -204,7 +206,7 @@ export class PlayerView {
       });
     }
     // 이름표
-    const v = this.headPos.clone();
+    const v = _tagV.copy(this.headPos);
     v.y += 0.45;
     v.project(camera);
     const w = window.innerWidth, h = window.innerHeight;
@@ -218,7 +220,7 @@ export class PlayerView {
       const prev = this.footstepPhase;
       this.footstepPhase = this.anim.phase;
       if (Math.floor(prev / Math.PI) !== Math.floor(this.footstepPhase / Math.PI)) {
-        this.ctx.audio.sfx('step', { pos: this.root.position, vol: 0.25 + Math.min(0.3, st.speed / 20), slot: this.slot });
+        this.ctx.audio.sfx(this.ctx.stepSfx || 'step', { pos: this.root.position, vol: 0.7 + Math.min(0.3, st.speed / 20) });
         if (st.speed > 4.5 && Math.random() < 0.5) this.ctx.fx.dust(this.root.position.x, this.groundY, this.root.position.z, 2, 0.5);
       }
     } else this.footstepPhase = this.anim.phase;

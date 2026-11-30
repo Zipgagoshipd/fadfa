@@ -153,3 +153,6 @@ kbd { display: inline-block; font-family: var(--mono); font-size: 12px; font-wei
   .slot .pick b { font-size: 22px; min-width: 70px; }
   .lobby-scr .sched { width: 210px; }
 }
+
+.settings .credits { margin-top: 12px; padding-top: 10px; border-top: 2px dashed rgba(0,0,0,.3); font-family: var(--ui); font-size: 12px; line-height: 1.5; max-width: 460px; opacity: .75; }
+.settings .credits b { font-family: var(--display); font-weight: normal; margin-right: 4px; }

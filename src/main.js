@@ -43,7 +43,9 @@ async function boot() {
   app.ctx = { scene: renderer.scene, camera: renderer.camera, assets: app.assets, audio: app.audio, fx: app.fx, overlay, renderer };
   app.hud = new Hud(root, app);
   app.ctx.hud = app.hud;
-  await Promise.all([app.assets.load((k) => { bar.style.transform = `scaleX(${k})`; }), initPhysics()]);
+  let pa = 0, pb = 0;
+  const prog = () => { bar.style.transform = `scaleX(${pa * 0.75 + pb * 0.25})`; };
+  await Promise.all([app.assets.load((k) => { pa = k; prog(); }), app.audio.preload((k) => { pb = k; prog(); }), initPhysics()]);
   app.assets.renderPortraits();
   loading.classList.add('done');
   setTimeout(() => loading.remove(), 600);

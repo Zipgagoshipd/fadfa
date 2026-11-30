@@ -41,5 +41,10 @@ npm run dev        # 개발 서버 (http://localhost:5173)
 - `src/game/sim.js` 물리(Rapier)와 플레이어 조작. 방장 컴퓨터에서만 돌고, 나머지는 받아서 그림
 - `src/game/anim.js` 뼈대 애니메이션 전부 코드로 계산
 - `src/game/stages/` 스테이지별 맵, 규칙
-- `src/engine/audio.js`, `songs.js` 효과음, 목소리, 음악 전부 합성
+- `src/engine/audio.js` 효과음, 목소리, 음악 재생 (받아온 무료 음원)
 - `tools/optimize-models.mjs` 원본 glb를 웹용으로 줄이는 스크립트
+
+## 소리
+
+효과음은 Freesound.org(CC0)와 Kenney.nl(CC0), 음악은 Kevin MacLeod(incompetech.com, CC BY 4.0). 곡명과 원본 링크는 `CREDITS.md`.
+원본을 다시 받아 다듬을 때는 `node tools/build-audio.mjs <원본폴더>` (목록은 `tools/audio-manifest.json`).

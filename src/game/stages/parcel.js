@@ -788,6 +788,13 @@ class ParcelLogic {
 
   onFellOut(e) { this.sim.despawn(e); }
 
+  aimTargets(p, e) {
+    if (e.model === 'box_bomb') return [{ x: DUMP.x, y: 0.9, z: DUMP.z }];
+    if (!e.parcel) return null;
+    const t = p.body.translation();
+    return [{ x: clamp(t.x + 4, TRUCK.x0 + 1.2, TRUCK.x1 - 1.2), y: TRUCK.bed + 0.6, z: clamp(t.z, TRUCK.z0 + 0.8, TRUCK.z1 - 0.8) }];
+  }
+
   hud() {
     const k = 1 - this.time / this.timeMax;
     const mins = 22 * 60 + Math.floor(k * 8 * 60);
@@ -817,6 +824,7 @@ class ParcelLogic {
         if (e.heavy) sim.detachHeavy(e);
         e.frozen = true;
         this.flags.shipped.push(e.slot);
+        sim.emit({ t: 'sfx', n: 'clown', p: [t.x, t.y, t.z] });
       }
       e.body.setBodyType(sim.R.RigidBodyType.KinematicPositionBased, true);
       this.captured.push({ e, dx, y: t.y, z: t.z, q: e.body.rotation() });
