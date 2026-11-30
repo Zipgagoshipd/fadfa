@@ -627,7 +627,7 @@ export const boss = {
   sub: '본사 옥상 · 사장님 면담',
   boss: '월급날이네요 ^^\n근데 회사 사정이 좀…',
   music: 'boss',
-  camera: { bounds: { minX: -3, maxX: 3, minZ: -1.5, maxZ: 1.5, centerX: 0, centerZ: -0.5, pull: 0.45 }, minDist: 19, maxDist: 24, pitch: 0.88 },
+  camera: { bounds: { minX: -2.5, maxX: 2.5, minZ: -3.2, maxZ: 0.5, centerX: 0, centerZ: -2.4, pull: 0.55 }, minDist: 21, maxDist: 25, pitch: 0.74 },
   buildStatic,
   createView: (ctx, refs) => new BossView(ctx, refs),
   createLogic: (sim, opts) => new BossLogic(sim, opts),

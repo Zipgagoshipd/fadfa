@@ -140,7 +140,7 @@ export class Hud {
 
   bossBar(b) {
     const el = this.q('.hud-boss');
-    if (!b) { el.classList.remove('on'); return; }
+    if (!b || this.root.classList.contains('results')) { el.classList.remove('on'); return; }
     el.classList.add('on');
     const k = Math.max(0, b.hp / b.max);
     if (this.lastBossK !== undefined && k < this.lastBossK) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); }

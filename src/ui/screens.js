@@ -80,7 +80,6 @@ export class Screens {
     const el = h(`<div class="scr title-scr">
       <div class="logo"><span class="l1">최저시급</span><span class="l2">몬스터즈</span><span class="stamp">1~5인</span></div>
       <div class="menu"></div>
-      <div class="foot">마우스, 키보드, 게임패드</div>
     </div>`);
     const menu = el.querySelector('.menu');
     const b1 = this.btn('출근하기', 'big', onHost);

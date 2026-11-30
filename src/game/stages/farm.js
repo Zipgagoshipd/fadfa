@@ -262,7 +262,7 @@ function buildStatic(b) {
     roof.rotation.z = Math.PI / 2; roof.rotation.x = Math.PI / 6; roof.position.y = 4.0; roof.scale.set(1, 1, 0.75); barn.add(roof);
     const door = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.6), new THREE.MeshStandardMaterial({ color: 0xf2e6d0, roughness: 0.8 }));
     door.position.set(0, 1.3, 2.01); barn.add(door);
-    barn.position.set(9.5, 0, -6.2);
+    barn.position.set(15.2, 0, -5.4);
     g.add(barn);
     // 트랙터
     const tr = new THREE.Group();
@@ -284,10 +284,9 @@ function buildStatic(b) {
       const l = new THREE.Mesh(new THREE.IcosahedronGeometry(1.4 * s, 1), leaf); l.position.set(x, 2.3 * s, z); l.castShadow = true; g.add(l);
     }
     // 허수아비 판
-    decal(g, signTex('닭 잡는 법\n1. 몸 날리기\n2. 들고 던지기', { w: 512, h: 384, bg: '#f6efdc', fg: '#3a2a1a', size: 54 }), -7.8, 1.3, ARENA.minZ + 0.12, 2.0, 1.5, [0, 0, 0]);
+    decal(g, signTex('닭 잡다 다치면\n본인 책임', { w: 512, h: 320, bg: '#f6efdc', fg: '#3a2a1a', size: 64 }), -7.8, 1.3, ARENA.minZ + 0.12, 2.0, 1.25, [0, 0, 0]);
   }
-  b.wall(9.5, 1.8, -6.2, 5, 3.6, 4);
-  b.wall(-9.5, 1, -5.2, 1.6, 2, 2.4, { rot: undefined });
+    b.wall(-9.5, 1, -5.2, 1.6, 2, 2.4, { rot: undefined });
   // 조명: 노을
   if (g) {
     g.add(new THREE.HemisphereLight(0xffd9b0, 0x4a5a2a, 0.95));
@@ -357,9 +356,9 @@ class FarmLogic {
     }
     this.roosterT -= dt;
     if (this.roosterT <= 0 && !this.rooster) {
-      this.rooster = this.sim.add(new Rooster(this.sim, this, { x: 9.5, y: 1.2, z: -3.4 }));
+      this.rooster = this.sim.add(new Rooster(this.sim, this, { x: 10.5, y: 1.2, z: -4.5 }));
       this.sim.emit({ t: 'farm', a: 'rooster' });
-      this.sim.emit({ t: 'sfx', n: 'rooster', p: [9.5, 1, -3.4] });
+      this.sim.emit({ t: 'sfx', n: 'rooster', p: [10.5, 1, -4.5] });
     }
     for (const p of this.sim.players) {
       const t = p.body.translation();

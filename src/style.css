@@ -121,7 +121,7 @@ html, body { margin: 0; height: 100%; background: #0c0d10; overflow: hidden; col
 @keyframes hurry { to { margin-top: -4px; } }
 .npc-bubble::after { content: ''; position: absolute; left: 50%; bottom: -15px; margin-left: -6px; border: 6px solid transparent; border-top: 7px solid var(--ink); }
 
-.hud-boss { position: absolute; left: 50%; top: 128px; transform: translateX(-50%) translateY(-20px); width: min(560px, 60vw); opacity: 0; transition: opacity .4s, transform .4s; }
+.hud-boss { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%) translateY(20px); width: min(560px, 60vw); opacity: 0; transition: opacity .4s, transform .4s; }
 .hud-boss.on { opacity: 1; transform: translateX(-50%); }
 .hud-boss .nm { font-family: var(--display); font-size: 20px; color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; margin-bottom: 4px; }
 .hud-boss .bar { position: relative; height: 22px; background: #2a0f0f; border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); overflow: hidden; }
