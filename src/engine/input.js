@@ -53,9 +53,6 @@ export class InputManager {
         mx = (rt ? 1 : 0) - (lf ? 1 : 0);
         my = (dn ? 1 : 0) - (up ? 1 : 0);
         BTN.forEach((b) => { if (k(m[b])) held |= BIT[b]; });
-        if (id === 'kbA' && !this.kbBActive) {
-          if (this.down.has('Enter')) held |= BIT.grab;
-        }
       } else {
         const gp = pads[+id.slice(3)];
         if (gp && gp.connected) {

@@ -70,6 +70,7 @@ export class Animator {
 
   // s: 상태 {speed, grounded, vy, carry(0/1/2), carried, knocked, knockSpeed, dive, honk(0..1), emote, struggle, yawRate, push}
   update(dt, s) {
+    dt = dt > 0 ? Math.min(dt, 0.1) : 0;
     this.time += dt;
     const t = this.time;
     const p = this.pose;

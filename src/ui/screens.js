@@ -1,0 +1,389 @@
+import { CHARACTERS, CHAR_BY_ID } from '../config.js';
+import { DEVICE_LABEL } from '../engine/input.js';
+import { formatWon } from '../util/math.js';
+
+const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+// 키보드/패드로 메뉴 이동
+export class MenuNav {
+  constructor(app) {
+    this.app = app;
+    this.items = [];
+    this.idx = 0;
+    this.active = false;
+    this.cool = 0;
+    app.input.onKey((code) => {
+      if (!this.active || !this.items.length) return;
+      if (code === 'ArrowDown' || code === 'KeyS') this.move(1);
+      else if (code === 'ArrowUp' || code === 'KeyW') this.move(-1);
+      else if (code === 'Enter' || code === 'Space' || code === 'KeyJ' || code === 'KeyE') this.select();
+      else if (code === 'Escape' && this.onBack) this.onBack();
+    });
+  }
+  set(items, onBack) {
+    this.items = items.filter(Boolean);
+    this.idx = 0;
+    this.onBack = onBack;
+    this.active = true;
+    this.render();
+  }
+  off() { this.active = false; this.items.forEach((i) => i.classList.remove('focus')); }
+  move(d) {
+    if (!this.items.length) return;
+    this.idx = (this.idx + d + this.items.length) % this.items.length;
+    this.render();
+    this.app.audio.sfx('hover');
+  }
+  select() {
+    const it = this.items[this.idx];
+    if (it && !it.disabled) it.click();
+  }
+  render() { this.items.forEach((it, i) => it.classList.toggle('focus', i === this.idx)); }
+  pollPad(dt) {
+    if (!this.active) return;
+    this.cool -= dt;
+    for (const id of ['pad0', 'pad1', 'pad2', 'pad3']) {
+      const s = this.app.input.get(id);
+      if (!s) continue;
+      if (this.cool <= 0 && Math.abs(s.my) > 0.6) { this.move(s.my > 0 ? 1 : -1); this.cool = 0.22; }
+      if (s.pressed & 1 || s.pressed & 2) this.select();
+      if (s.pressed & 4 && this.onBack) this.onBack();
+    }
+  }
+}
+
+export class Screens {
+  constructor(root, app) {
+    this.app = app;
+    this.root = h('<div class="screens"></div>');
+    root.appendChild(this.root);
+    this.nav = new MenuNav(app);
+    this.cur = null;
+  }
+
+  clear() {
+    this.root.innerHTML = '';
+    this.nav.off();
+    this.cur = null;
+  }
+
+  btn(label, cls, onClick) {
+    const b = h(`<button class="btn ${cls || ''}"><span>${label}</span></button>`);
+    b.addEventListener('click', (e) => { e.preventDefault(); this.app.audio.unlock(); this.app.audio.sfx('click'); onClick(); });
+    b.addEventListener('mouseenter', () => { const i = this.nav.items.indexOf(b); if (i >= 0) { this.nav.idx = i; this.nav.render(); } });
+    return b;
+  }
+
+  // ───────── 타이틀 ─────────
+  title({ onHost, onJoin, onSettings }) {
+    this.clear();
+    const el = h(`<div class="scr title-scr">
+      <div class="logo"><span class="l1">최저시급</span><span class="l2">몬스터즈</span><span class="stamp">1~5인</span></div>
+      <div class="menu"></div>
+      <div class="foot">마우스, 키보드, 게임패드</div>
+    </div>`);
+    const menu = el.querySelector('.menu');
+    const b1 = this.btn('출근하기', 'big', onHost);
+    const b2 = this.btn('친구 가게로 출근', '', onJoin);
+    const b3 = this.btn('설정', 'small', onSettings);
+    menu.append(b1, b2, b3);
+    this.root.appendChild(el);
+    this.nav.set([b1, b2, b3]);
+    this.cur = 'title';
+  }
+
+  // ───────── 코드 입력 ─────────
+  join({ onSubmit, onBack, error }) {
+    this.clear();
+    const el = h(`<div class="scr join-scr">
+      <div class="panel paper">
+        <div class="hd">가게 번호</div>
+        <input class="code" maxlength="4" spellcheck="false" autocomplete="off" placeholder="ABCD">
+        <div class="status">${error || '방장한테 네 글자 받아오세요'}</div>
+        <div class="row"></div>
+      </div>
+    </div>`);
+    const input = el.querySelector('.code');
+    const status = el.querySelector('.status');
+    const row = el.querySelector('.row');
+    const go = () => {
+      const v = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (v.length < 4) { status.textContent = '네 글자'; status.className = 'status err'; this.app.audio.sfx('error'); return; }
+      status.textContent = '연결 중…'; status.className = 'status';
+      onSubmit(v, (msg) => { status.textContent = msg; status.className = 'status err'; this.app.audio.sfx('error'); });
+    };
+    const ok = this.btn('들어가기', '', go);
+    const back = this.btn('뒤로', 'ghost', onBack);
+    row.append(back, ok);
+    input.addEventListener('input', () => { input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); if (e.key === 'Escape') onBack(); });
+    this.root.appendChild(el);
+    setTimeout(() => input.focus(), 50);
+    this.cur = 'join';
+    return { setStatus: (t, err) => { status.textContent = t; status.className = 'status' + (err ? ' err' : ''); } };
+  }
+
+  // ───────── 대기실 ─────────
+  lobby(opts) {
+    this.clear();
+    const el = h(`<div class="scr lobby-scr">
+      <div class="lob-top">
+        <div class="tag-title">대기실</div>
+        <div class="room"></div>
+      </div>
+      <div class="sched paper"><div class="hd">근무표</div><div class="list"></div></div>
+      <div class="slots"></div>
+      <div class="lob-bottom">
+        <div class="keys"></div>
+        <div class="startwrap"></div>
+      </div>
+      <button class="corner-btn back">나가기</button>
+    </div>`);
+    this.root.appendChild(el);
+    el.querySelector('.back').addEventListener('click', () => { this.app.audio.sfx('click'); opts.onLeave(); });
+    this.lobbyEl = el;
+    this.lobbyOpts = opts;
+    this.cur = 'lobby';
+    this.nav.off();
+    // 근무표
+    const list = el.querySelector('.sched .list');
+    opts.stages.forEach((st, i) => {
+      const item = h(`<button class="sched-item" data-id="${st.id}"><span class="d">${i + 1}일차</span><b>${st.title}</b><span class="s">${st.sub}</span></button>`);
+      item.addEventListener('click', () => { if (opts.isHost) { this.app.audio.sfx('paper'); opts.onStage(st.id); } });
+      list.appendChild(item);
+    });
+    // 슬롯 카드
+    const slots = el.querySelector('.slots');
+    for (let i = 0; i < 5; i++) {
+      const c = h(`<div class="slot" data-i="${i}">
+        <div class="who"></div>
+        <div class="pick"><button class="arr l">‹</button><b class="nm"></b><button class="arr r">›</button></div>
+        <div class="dev"></div>
+        <div class="stampmark">출근</div>
+        <div class="empty">빈자리<small>점프나 잡기 버튼</small></div>
+      </div>`);
+      c.querySelector('.arr.l').addEventListener('click', () => opts.onPick(i, -1));
+      c.querySelector('.arr.r').addEventListener('click', () => opts.onPick(i, 1));
+      c.querySelector('.nm').addEventListener('click', () => opts.onReady(i));
+      slots.appendChild(c);
+    }
+    // 키 안내
+    el.querySelector('.keys').innerHTML = keyLegend();
+    // 시작 버튼
+    const sw = el.querySelector('.startwrap');
+    this.startBtn = this.btn('출근 <small>Enter</small>', 'big start', () => opts.onStart());
+    sw.appendChild(this.startBtn);
+    this.updateLobby(opts.state);
+  }
+
+  updateLobby(state) {
+    const el = this.lobbyEl;
+    if (!el || this.cur !== 'lobby') return;
+    const opts = this.lobbyOpts;
+    // 방 코드
+    const room = el.querySelector('.room');
+    if (state.code) {
+      room.innerHTML = `<div class="code-box"><span class="lbl">가게 번호</span><b>${state.code}</b><button class="copy">복사</button></div><div class="peers">${state.peers ? `손님 ${state.peers}명 접속` : '친구한테 번호 알려주기'}</div>`;
+      room.querySelector('.copy').addEventListener('click', () => {
+        const url = location.origin + location.pathname + '?join=' + state.code;
+        navigator.clipboard?.writeText(url).then(() => { this.app.audio.sfx('ready'); room.querySelector('.copy').textContent = '복사됨'; }).catch(() => {});
+      });
+    } else if (opts.isHost) {
+      room.innerHTML = '';
+      const b = this.btn(state.opening ? '여는 중…' : '온라인으로 열기', 'small online', () => opts.onOnline());
+      if (state.opening) b.disabled = true;
+      room.appendChild(b);
+      if (state.netError) room.appendChild(h(`<div class="peers err">${state.netError}</div>`));
+    }
+    // 근무표
+    el.querySelectorAll('.sched-item').forEach((it) => {
+      it.classList.toggle('sel', it.dataset.id === state.stage);
+      it.disabled = !opts.isHost;
+    });
+    // 슬롯
+    const cards = el.querySelectorAll('.slot');
+    let joined = 0, ready = 0;
+    cards.forEach((c, i) => {
+      const s = state.slots[i];
+      c.classList.toggle('filled', !!s);
+      c.classList.toggle('ready', !!(s && s.ready));
+      c.classList.toggle('mine', !!(s && s.mine));
+      if (s) {
+        joined++; if (s.ready) ready++;
+        const ch = CHAR_BY_ID[s.charId];
+        c.style.setProperty('--c', ch.color);
+        c.querySelector('.nm').textContent = ch.name;
+        c.querySelector('.dev').textContent = s.remote ? (s.peerName || '온라인') : (DEVICE_LABEL[s.device] || '');
+        c.querySelector('.who').textContent = `${i + 1}P`;
+      }
+    });
+    const canStart = opts.isHost && joined > 0 && ready === joined;
+    this.startBtn.disabled = !canStart;
+    this.startBtn.style.display = opts.isHost ? '' : 'none';
+    let wait = el.querySelector('.waithost');
+    if (!opts.isHost) {
+      if (!wait) { wait = h('<div class="waithost">방장이 출근 누르면 시작</div>'); el.querySelector('.startwrap').appendChild(wait); }
+    }
+  }
+
+  // ───────── 정산 (영수증) ─────────
+  results(res, { isHost, onNext, onRetry, onLobby, stageTitle, dayIndex, roster, last }) {
+    this.clear();
+    const el = h(`<div class="scr results-scr">
+      <div class="receipt">
+        <div class="rc-inner">
+          <div class="rc-head">몬스터마트 인력사무소</div>
+          <div class="rc-sub">${dayIndex + 1}일차 · ${stageTitle}</div>
+          <div class="rc-line dash"></div>
+          <div class="rc-row small"><span>근무자</span><span>${roster.map((r) => CHAR_BY_ID[r.charId].name).join(', ')}</span></div>
+          ${res.quota ? `<div class="rc-row small"><span>목표</span><span>${res.done} / ${res.quota}</span></div>` : ''}
+          <div class="rc-line dash"></div>
+          <div class="rc-items"></div>
+          <div class="rc-line"></div>
+          <div class="rc-row total"><span>합계</span><span class="tot">0</span></div>
+          <div class="rc-row small"><span>누적</span><span>${formatWon(res.total)}원</span></div>
+          <div class="rc-line dash"></div>
+          <div class="rc-hd2">특이사항</div>
+          <div class="rc-awards"></div>
+          <div class="rc-line dash"></div>
+          <div class="barcode"></div>
+        </div>
+        <div class="boss-stamp ${res.pass ? (res.great ? 'great' : 'pass') : 'fail'}">${res.pass ? (res.great ? '정직원\n제안' : '내일도\n나와') : '내일부터\n나오지 마'}</div>
+      </div>
+      <div class="res-btns"></div>
+    </div>`);
+    this.root.appendChild(el);
+    const items = el.querySelector('.rc-items');
+    const aw = el.querySelector('.rc-awards');
+    const tot = el.querySelector('.tot');
+    const audio = this.app.audio;
+    let t = 400;
+    res.lines.forEach((ln) => {
+      setTimeout(() => {
+        const row = h(`<div class="rc-row"><span>${ln.label}${ln.qty !== undefined ? ` <i>x${ln.qty}</i>` : ''}</span><span class="${ln.amount < 0 ? 'neg' : ''}">${formatWon(ln.amount)}</span></div>`);
+        items.appendChild(row);
+        audio.sfx('print');
+      }, t);
+      t += 380;
+    });
+    setTimeout(() => { countUp(tot, res.money); audio.sfx('register'); }, t);
+    t += 700;
+    (res.awards || []).forEach((a) => {
+      setTimeout(() => {
+        const r = roster.find((x) => x.slot === a.slot);
+        const ch = r ? CHAR_BY_ID[r.charId] : null;
+        aw.appendChild(h(`<div class="aw"><b style="color:${ch ? ch.color : '#000'}">${ch ? ch.name : '?'}</b><span class="t">${a.title}</span><span class="d">${a.desc}</span></div>`));
+        audio.sfx('print');
+      }, t);
+      t += 320;
+    });
+    setTimeout(() => { el.querySelector('.boss-stamp').classList.add('on'); audio.sfx('stamp'); this.app.fx.shake(0.25); }, t + 200);
+    el.querySelector('.barcode').innerHTML = Array.from({ length: 46 }, () => `<i style="width:${1 + ((Math.random() * 3) | 0)}px"></i>`).join('');
+    const bw = el.querySelector('.res-btns');
+    setTimeout(() => {
+      if (isHost) {
+        const items2 = [];
+        items2.push(this.btn(last ? '월급 받으러 가기' : '다음 날 출근', 'big', onNext));
+        items2.push(this.btn('다시 하기', '', onRetry));
+        items2.push(this.btn('대기실', 'ghost', onLobby));
+        bw.append(...items2);
+        this.nav.set(items2);
+      } else bw.appendChild(h('<div class="waithost">방장이 고르는 중</div>'));
+    }, t + 500);
+    this.cur = 'results';
+  }
+
+  // ───────── 최종 급여명세서 ─────────
+  payslip(info, { isHost, onLobby, roster }) {
+    this.clear();
+    const el = h(`<div class="scr payslip-scr">
+      <div class="slip paper">
+        <div class="hd">급여명세서</div>
+        <div class="who">${roster.map((r) => CHAR_BY_ID[r.charId].name).join(' · ')}</div>
+        <div class="tbl"></div>
+        <div class="sum"><span>실수령액</span><b>0원</b></div>
+        <div class="note"></div>
+      </div>
+      <div class="res-btns"></div>
+    </div>`);
+    this.root.appendChild(el);
+    const tbl = el.querySelector('.tbl');
+    for (const r of info.rows) tbl.appendChild(h(`<div class="r"><span>${r.label}</span><span class="${r.amount < 0 ? 'neg' : ''}">${formatWon(r.amount)}</span></div>`));
+    setTimeout(() => { countUp(el.querySelector('.sum b'), info.net, '원'); this.app.audio.sfx('register'); }, 600);
+    setTimeout(() => { el.querySelector('.note').textContent = info.note; el.querySelector('.note').classList.add('on'); this.app.audio.sfx('stamp'); }, 2200);
+    const bw = el.querySelector('.res-btns');
+    if (isHost) { const b = this.btn('대기실로', 'big', onLobby); bw.appendChild(b); setTimeout(() => this.nav.set([b]), 2400); } else bw.appendChild(h('<div class="waithost">방장이 고르는 중</div>'));
+    this.cur = 'payslip';
+  }
+
+  // ───────── 일시정지 / 설정 ─────────
+  pause({ onResume, onSettings, onLobby, onQuit, isHost, online }) {
+    const el = h(`<div class="modal pause"><div class="panel paper"><div class="hd">${online ? '메뉴' : '잠깐 쉬는 중'}</div><div class="col"></div></div></div>`);
+    const col = el.querySelector('.col');
+    const items = [this.btn('계속', 'big', onResume), this.btn('설정', '', onSettings)];
+    if (isHost) items.push(this.btn('대기실로', '', onLobby));
+    items.push(this.btn('타이틀로', 'ghost', onQuit));
+    col.append(...items);
+    this.root.appendChild(el);
+    this.nav.set(items, onResume);
+    return el;
+  }
+
+  settings({ onClose }) {
+    const a = this.app.audio, r = this.app.renderer;
+    const el = h(`<div class="modal settings"><div class="panel paper">
+      <div class="hd">설정</div>
+      <label>전체 소리 <input type="range" min="0" max="1" step="0.05" data-k="master"></label>
+      <label>음악 <input type="range" min="0" max="1" step="0.05" data-k="music"></label>
+      <label>효과음 <input type="range" min="0" max="1" step="0.05" data-k="sfx"></label>
+      <div class="qrow"><span>그래픽</span><div class="seg"><button data-q="low">낮음</button><button data-q="medium">중간</button><button data-q="high">높음</button></div></div>
+      <div class="qrow"><span>전체 화면</span><div class="seg"><button class="fs">켜기/끄기</button></div></div>
+      <div class="keys">${keyLegend()}</div>
+      <div class="row"></div>
+    </div></div>`);
+    el.querySelectorAll('input[type=range]').forEach((inp) => {
+      inp.value = a.vol[inp.dataset.k];
+      inp.addEventListener('input', () => a.setVolume(inp.dataset.k, +inp.value));
+      inp.addEventListener('change', () => a.sfx('click'));
+    });
+    const segs = el.querySelectorAll('[data-q]');
+    const markQ = () => segs.forEach((b) => b.classList.toggle('on', b.dataset.q === r.quality));
+    markQ();
+    segs.forEach((b) => b.addEventListener('click', () => { r.setQuality(b.dataset.q); markQ(); a.sfx('click'); }));
+    el.querySelector('.fs').addEventListener('click', () => {
+      if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
+    });
+    const close = this.btn('닫기', '', () => { el.remove(); onClose && onClose(); });
+    el.querySelector('.row').appendChild(close);
+    this.root.appendChild(el);
+    this.nav.set([close], () => { el.remove(); onClose && onClose(); });
+    return el;
+  }
+
+  toast(text, cls = '') {
+    const t = h(`<div class="toast ${cls}">${text}</div>`);
+    this.root.parentElement.appendChild(t);
+    setTimeout(() => t.classList.add('on'), 10);
+    setTimeout(() => { t.classList.remove('on'); setTimeout(() => t.remove(), 400); }, 2600);
+  }
+}
+
+function countUp(el, target, suffix = '') {
+  const t0 = performance.now(), dur = 900;
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / dur);
+    const v = Math.round(target * (1 - Math.pow(1 - k, 3)));
+    el.textContent = formatWon(v) + suffix;
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+export function keyLegend() {
+  const k = (s) => `<kbd>${s}</kbd>`;
+  return `<div class="legend">
+    <div class="lg"><b>키보드 왼쪽</b>${k('W')}${k('A')}${k('S')}${k('D')} 이동 · ${k('Space')} 점프 · ${k('E')}/${k('J')} 잡기 · ${k('Shift')}/${k('K')} 던지기·몸날리기 · ${k('Q')}/${k('L')} 소리</div>
+    <div class="lg"><b>키보드 오른쪽</b>${k('←↑↓→')} 이동 · ${k('/')} 점프 · ${k('.')} 잡기 · ${k(',')} 던지기 · ${k(';')} 소리</div>
+    <div class="lg"><b>패드</b>스틱 이동 · ${k('A')} 점프 · ${k('X')} 잡기 · ${k('B')} 던지기 · ${k('Y')} 소리</div>
+  </div>`;
+}

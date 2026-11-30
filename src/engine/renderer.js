@@ -16,7 +16,7 @@ export class Renderer {
     r.setPixelRatio(this.pixelRatioFor(this.quality));
     r.setSize(window.innerWidth, window.innerHeight);
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.type = THREE.PCFShadowMap;
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.NoToneMapping;
     container.appendChild(r.domElement);
@@ -50,7 +50,7 @@ export class Renderer {
     this.composer = null;
     const q = this.quality;
     r.setPixelRatio(this.pixelRatioFor(q));
-    r.shadowMap.type = q === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    r.shadowMap.type = THREE.PCFShadowMap;
     const composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
     this.renderPass = new RenderPass(this.scene, this.camera);
     composer.addPass(this.renderPass);

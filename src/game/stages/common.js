@@ -89,6 +89,12 @@ defineProp('bucket', {
 
 // 공용: 매달린 등 (빛 + 발광 갓)
 export function hangingLamp(group, x, y, z, opts = {}) {
+  if (opts.mesh === false) {
+    const l = new THREE.PointLight(opts.color || 0xffd9a0, opts.intensity ?? 18, opts.distance ?? 11, 1.6);
+    l.position.set(x, y - 0.3, z);
+    group.add(l);
+    return l;
+  }
   const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.55, 0.35, 20, 1, true), new THREE.MeshStandardMaterial({ color: opts.shade || 0x2c3a2e, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide }));
   shade.position.set(x, y, z);
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: opts.color || 0xffd9a0, emissiveIntensity: 6 }));

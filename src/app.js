@@ -1,0 +1,409 @@
+import { Session } from './game/session.js';
+import { FrontScene } from './ui/frontScene.js';
+import { Screens } from './ui/screens.js';
+import { NetHost, NetClient, normCode } from './net/net.js';
+import { CHARACTERS, MAX_PLAYERS, STAGE_ORDER } from './config.js';
+import { STAGES } from './game/stages/index.js';
+import { BIT } from './engine/input.js';
+import { Bot } from './dev/bot.js';
+
+// 앱 상태: title → lobby → game(results) → ...
+export class App {
+  constructor(app) {
+    this.a = app;
+    this.front = new FrontScene(app);
+    this.screens = new Screens(document.getElementById('app'), app);
+    this.state = 'boot';
+    this.role = 'host';
+    this.host = null;
+    this.client = null;
+    this.lobby = { slots: [null, null, null, null, null], stage: STAGE_ORDER[0], code: null, peers: 0 };
+    this.session = null;
+    this.myId = 'host';
+    this.devCool = {};
+    this.inputT = 0;
+    this.paused = false;
+    this.stageIdx = 0;
+    app.input.onKey((code) => this.onKey(code));
+  }
+
+  // ───────── 화면 전환 ─────────
+  toTitle() {
+    this.leaveNet();
+    this.stopSession();
+    this.state = 'title';
+    this.a.hud.show(false);
+    this.front.show();
+    this.front.setMode('title');
+    this.a.audio.music('title');
+    this.screens.title({
+      onHost: () => this.toLobbyAsHost(),
+      onJoin: () => this.toJoin(),
+      onSettings: () => this.screens.settings({ onClose: () => this.toTitle() }),
+    });
+  }
+
+  toJoin(err) {
+    this.state = 'join';
+    const ui = this.screens.join({
+      error: err,
+      onBack: () => this.toTitle(),
+      onSubmit: (code, fail) => this.joinRoom(code, fail),
+    });
+    this.joinUi = ui;
+  }
+
+  toLobbyAsHost() {
+    this.role = 'host';
+    this.myId = 'host';
+    this.lobby = { slots: [null, null, null, null, null], stage: this.lobby.stage || STAGE_ORDER[0], code: this.host ? this.host.code : null, peers: this.host ? this.host.count : 0 };
+    this.enterLobby();
+  }
+
+  enterLobby() {
+    this.stopSession();
+    this.state = 'lobby';
+    this.a.hud.show(false);
+    this.front.show();
+    this.front.setMode('lobby');
+    this.a.audio.music('lobby');
+    this.screens.lobby({
+      isHost: this.role === 'host',
+      stages: STAGE_ORDER.map((id) => STAGES[id]).filter(Boolean),
+      state: this.lobbyView(),
+      onStage: (id) => { this.lobby.stage = id; this.pushLobby(); },
+      onPick: (i, d) => this.slotAction(i, 'pick', d),
+      onReady: (i) => this.slotAction(i, 'ready'),
+      onStart: () => this.hostStart(),
+      onOnline: () => this.openOnline(),
+      onLeave: () => this.toTitle(),
+    });
+    this.syncFront();
+  }
+
+  lobbyView() {
+    const L = this.lobby;
+    return {
+      code: L.code, peers: L.peers, stage: L.stage, opening: this.opening, netError: this.netError,
+      slots: L.slots.map((s) => s && { ...s, mine: s.owner === this.myId, remote: s.owner !== this.myId && s.owner !== 'host' ? true : (this.role === 'client' && s.owner === 'host') }),
+    };
+  }
+
+  syncFront() {
+    this.lobby.slots.forEach((s, i) => this.front.setSlot(i, s ? s.charId : null, s ? s.ready : false));
+  }
+
+  pushLobby() {
+    if (this.role === 'host' && this.host) this.host.broadcast({ t: 'lobby', l: this.lobby });
+    this.screens.updateLobby(this.lobbyView());
+    this.syncFront();
+  }
+
+  // ───────── 슬롯 (방장이 관리) ─────────
+  freeChar(exceptSlot, start = 0, dir = 1) {
+    const taken = new Set(this.lobby.slots.filter((s, i) => s && i !== exceptSlot).map((s) => s.charId));
+    for (let k = 0; k < CHARACTERS.length; k++) {
+      const idx = (((start + dir * k) % CHARACTERS.length) + CHARACTERS.length) % CHARACTERS.length;
+      if (!taken.has(CHARACTERS[idx].id)) return CHARACTERS[idx].id;
+    }
+    return null;
+  }
+
+  hostJoin(owner, device, peerName) {
+    const L = this.lobby;
+    if (L.slots.some((s) => s && s.owner === owner && s.device === device)) return;
+    const i = L.slots.findIndex((s) => !s);
+    if (i < 0) { if (owner === 'host') this.screens.toast('다섯 명 꽉 참'); return; }
+    const charId = this.freeChar(i, i, 1);
+    L.slots[i] = { owner, device, charId, ready: false, peerName: peerName || '' };
+    this.a.audio.sfx('join');
+    this.front.honk(i);
+    this.pushLobby();
+  }
+
+  hostSlotOp(owner, i, op, arg) {
+    const L = this.lobby;
+    const s = L.slots[i];
+    if (!s || s.owner !== owner) return;
+    if (op === 'pick' && !s.ready) {
+      const cur = CHARACTERS.findIndex((c) => c.id === s.charId);
+      s.charId = this.freeChar(i, cur + arg, arg) || s.charId;
+      this.a.audio.sfx('click');
+    } else if (op === 'ready') {
+      s.ready = !s.ready;
+      this.a.audio.sfx(s.ready ? 'stamp' : 'click');
+      if (s.ready) this.front.honk(i);
+    } else if (op === 'leave') {
+      if (s.ready) s.ready = false; else { L.slots[i] = null; this.a.audio.sfx('leave'); }
+    } else if (op === 'honk') {
+      this.front.honk(i);
+      if (this.host) this.host.broadcast({ t: 'honk', i });
+    }
+    this.pushLobby();
+  }
+
+  slotAction(i, op, arg) {
+    if (this.role === 'host') this.hostSlotOp(this.lobby.slots[i]?.owner === 'host' ? 'host' : '__none', i, op, arg);
+    else this.client && this.client.send({ t: 'slot', i, op, arg });
+  }
+
+  // 대기실에서 로컬 장치 처리
+  lobbyInput(dt) {
+    const input = this.a.input;
+    const L = this.lobby;
+    const mine = new Map();
+    L.slots.forEach((s, i) => { if (s && s.owner === this.myId) mine.set(s.device, i); });
+    input.kbBActive = mine.has('kbB');
+    const dev = input.detectJoin(new Set(mine.keys()));
+    if (dev) {
+      if (this.role === 'host') this.hostJoin('host', dev);
+      else this.client.send({ t: 'join', device: dev });
+      return;
+    }
+    for (const [device, i] of mine) {
+      const s = input.get(device);
+      this.devCool[device] = Math.max(0, (this.devCool[device] || 0) - dt);
+      const send = (op, arg) => {
+        if (this.role === 'host') this.hostSlotOp('host', i, op, arg);
+        else this.client.send({ t: 'slot', i, op, arg });
+      };
+      if (Math.abs(s.mx) > 0.6 && this.devCool[device] <= 0) { send('pick', s.mx > 0 ? 1 : -1); this.devCool[device] = 0.25; }
+      if (Math.abs(s.mx) < 0.3) this.devCool[device] = 0;
+      if (s.pressed & (BIT.grab | BIT.jump)) send('ready');
+      if (s.pressed & BIT.throw) send('leave');
+      if (s.pressed & BIT.honk) send('honk');
+    }
+  }
+
+  // ───────── 온라인 ─────────
+  async openOnline() {
+    if (this.host || this.opening) return;
+    this.opening = true; this.netError = null;
+    this.pushLobby();
+    try {
+      const host = new NetHost();
+      await host.open();
+      this.host = host;
+      this.lobby.code = host.code;
+      host.on('join', (pid) => {
+        this.lobby.peers = host.count;
+        host.send(pid, { t: 'welcome', you: pid, l: this.lobby });
+        this.pushLobby();
+        this.a.audio.sfx('join');
+        this.screens.toast('누가 들어옴');
+      });
+      host.on('leave', (pid) => {
+        this.lobby.peers = host.count;
+        this.lobby.slots = this.lobby.slots.map((s) => (s && s.owner === pid ? null : s));
+        if (this.session) this.session.remoteInputs.forEach((v, k) => { const r = this.session.roster.find((x) => x.slot === k); if (r && r.owner === pid) this.session.remoteInputs.delete(k); });
+        this.pushLobby();
+        this.screens.toast('누가 나감');
+      });
+      host.on('msg', (pid, m) => this.hostMsg(pid, m));
+    } catch (e) {
+      this.netError = '연결 실패. 잠시 뒤 다시';
+      console.warn(e);
+    }
+    this.opening = false;
+    this.pushLobby();
+  }
+
+  hostMsg(pid, m) {
+    if (m.t === 'join' && this.state === 'lobby') this.hostJoin(pid, m.device, m.name);
+    else if (m.t === 'slot' && this.state === 'lobby') this.hostSlotOp(pid, m.i, m.op, m.arg);
+    else if (m.t === 'in' && this.session) {
+      for (const a of m.s) {
+        const r = this.session.roster.find((x) => x.slot === a[0]);
+        if (!r || r.owner !== pid) continue;
+        this.session.remoteInputs.set(a[0], { mx: a[1], my: a[2], held: a[3], counters: [a[4], a[5], a[6], a[7]] });
+      }
+    }
+  }
+
+  async joinRoom(code, fail) {
+    code = normCode(code);
+    this.leaveNet();
+    const c = new NetClient();
+    try {
+      await c.connect(code);
+    } catch (e) {
+      const t = e && e.type === 'peer-unavailable' ? '그런 가게 없음' : '연결 실패';
+      fail(t);
+      return;
+    }
+    this.client = c;
+    this.role = 'client';
+    c.on('msg', (m) => this.clientMsg(m));
+    c.on('bin', (b) => { if (this.session) this.session.clientBinary(b); });
+    c.on('close', () => { this.client = null; this.toTitle(); this.screens.toast('방장이 가게 문 닫음'); });
+    c.send({ t: 'hello' });
+  }
+
+  clientMsg(m) {
+    if (m.t === 'welcome') {
+      this.myId = m.you;
+      this.lobby = m.l;
+      this.enterLobby();
+    } else if (m.t === 'lobby') {
+      this.lobby = m.l;
+      if (this.state === 'lobby') this.pushLobby();
+    } else if (m.t === 'honk') this.front.honk(m.i);
+    else if (m.t === 'day') { this.stageIdx = m.day; this.a.stageIndex = m.day; }
+    else if (m.t === 'stage') {
+      if (!this.session || this.state !== 'game') this.beginGameView();
+      this.stageIdx = m.day ?? this.stageIdx;
+      this.a.stageIndex = this.stageIdx;
+      this.session.clientMessage(m);
+    } else if (m.t === 'tolobby') this.enterLobby();
+    else if (m.t === 'payslip') this.showPayslip(m.p);
+    else if (this.session) this.session.clientMessage(m);
+  }
+
+  leaveNet() {
+    if (this.host) { this.host.close(); this.host = null; }
+    if (this.client) { const c = this.client; this.client = null; c.close(); }
+    this.lobby.code = null; this.lobby.peers = 0;
+    this.role = 'host'; this.myId = 'host';
+  }
+
+  // ───────── 게임 ─────────
+  beginGameView() {
+    this.front.hide();
+    this.screens.clear();
+    this.state = 'game';
+    this.stopSession();
+    const net = this.role === 'host' && this.host ? this.host : null;
+    this.session = new Session(this.a, this.role, net);
+    this.a.session = this.session;
+    this.session.onResults = (res) => this.onResults(res);
+  }
+
+  roster() {
+    return this.lobby.slots.map((s, i) => s && {
+      slot: i, charId: s.charId, name: s.charId, owner: s.owner,
+      local: s.owner === 'host', device: s.owner === 'host' ? s.device : null,
+    }).filter(Boolean);
+  }
+
+  hostStart(stageId) {
+    if (this.role !== 'host') return;
+    const roster = this.roster();
+    if (!roster.length) return;
+    const id = stageId || this.lobby.stage;
+    this.stageIdx = Math.max(0, STAGE_ORDER.indexOf(id));
+    this.a.stageIndex = this.stageIdx;
+    this.a.input.kbBActive = roster.some((r) => r.device === 'kbB');
+    if (!this.session || this.state !== 'game') this.beginGameView();
+    this.session.history = this.session.history || [];
+    this.lastRoster = roster;
+    if (this.host) this.host.broadcast({ t: 'day', day: this.stageIdx });
+    this.session.startStage(id, roster);
+  }
+
+  onResults(res) {
+    this.lastResults = res;
+    const last = this.stageIdx >= STAGE_ORDER.length - 1;
+    const st = STAGES[STAGE_ORDER[this.stageIdx]];
+    this.screens.results(res, {
+      isHost: this.role === 'host',
+      stageTitle: st ? st.title : '',
+      dayIndex: this.stageIdx,
+      roster: this.session.roster,
+      last,
+      onNext: () => this.nextDay(),
+      onRetry: () => this.hostStart(STAGE_ORDER[this.stageIdx]),
+      onLobby: () => this.backToLobby(),
+    });
+  }
+
+  nextDay() {
+    const next = STAGE_ORDER[this.stageIdx + 1];
+    if (!next || !STAGES[next]) { this.finalPayslip(); return; }
+    this.hostStart(next);
+  }
+
+  finalPayslip() {
+    const s = this.session;
+    const rows = (s.history || []).map((hh, i) => ({ label: `${i + 1}일차 ${STAGES[hh.stage]?.title || ''}`, amount: hh.money }));
+    const gross = rows.reduce((a, r) => a + r.amount, 0);
+    rows.push({ label: '4대보험', amount: -Math.round(Math.max(0, gross) * 0.094) });
+    rows.push({ label: '유니폼 대여료', amount: -15000 });
+    rows.push({ label: '부서진 거 변상', amount: -Math.max(0, Math.round(gross * 0.37)) });
+    rows.push({ label: '사장님 기분', amount: -Math.max(0, Math.round(gross * 0.2)) });
+    const net = rows.reduce((a, r) => a + r.amount, 0);
+    const p = { rows, net, note: net > 0 ? `1인당 ${Math.max(0, Math.floor(net / Math.max(1, s.roster.length))).toLocaleString('ko-KR')}원. 삼각김밥 사 먹을 수 있음` : '오히려 돈 내고 일함' };
+    if (this.host) this.host.broadcast({ t: 'payslip', p });
+    this.showPayslip(p);
+  }
+
+  showPayslip(p) {
+    this.screens.payslip(p, { isHost: this.role === 'host', roster: this.session ? this.session.roster : [], onLobby: () => this.backToLobby() });
+    this.a.audio.music('lose');
+  }
+
+  backToLobby() {
+    if (this.role === 'host') {
+      this.lobby.slots.forEach((s) => { if (s) s.ready = false; });
+      if (this.host) this.host.broadcast({ t: 'tolobby' });
+      this.enterLobby();
+      this.pushLobby();
+    }
+  }
+
+  stopSession() {
+    if (this.session) { this.session.stop(); this.session = null; this.a.session = null; }
+    this.a.hud.show(false);
+  }
+
+  // ───────── 일시정지 ─────────
+  onKey(code) {
+    if (performance.now() - (this.justClosed || 0) < 80) return;
+    if (code === 'Escape' && this.state === 'game' && !this.pauseEl) this.openPause();
+    if (code === 'Enter' && this.state === 'lobby' && this.role === 'host') {
+      const v = this.lobbyView();
+      const joined = v.slots.filter(Boolean);
+      if (joined.length && joined.every((s) => s.ready)) this.hostStart();
+    }
+  }
+
+  openPause() {
+    const online = !!(this.host || this.client);
+    if (!online && this.session) this.paused = true;
+    this.pauseEl = this.screens.pause({
+      online, isHost: this.role === 'host',
+      onResume: () => this.closePause(),
+      onSettings: () => { this.screens.settings({ onClose: () => this.screens.nav.set([...this.pauseEl.querySelectorAll('.btn')], () => this.closePause()) }); },
+      onLobby: () => { this.closePause(); this.backToLobby(); },
+      onQuit: () => { this.closePause(); this.toTitle(); },
+    });
+  }
+  closePause() {
+    if (this.pauseEl) { this.pauseEl.remove(); this.pauseEl = null; }
+    this.justClosed = performance.now();
+    this.paused = false;
+    this.screens.nav.off();
+  }
+
+  // ───────── 매 프레임 ─────────
+  update(dt) {
+    this.screens.nav.pollPad(dt);
+    if (this.state === 'title' || this.state === 'lobby' || this.state === 'join') this.front.update(dt);
+    if (this.state === 'lobby') this.lobbyInput(dt);
+    if (this.session && !this.paused) this.session.update(dt);
+    // 클라이언트 입력 전송
+    if (this.role === 'client' && this.client && this.session && this.state === 'game') {
+      this.inputT -= dt;
+      if (this.inputT <= 0) {
+        this.inputT = 1 / 30;
+        const s = [];
+        for (const sl of this.lobby.slots.map((x, i) => x && { ...x, i }).filter((x) => x && x.owner === this.myId)) {
+          const d = this.a.input.get(sl.device);
+          s.push([sl.i, +d.mx.toFixed(2), +d.my.toFixed(2), d.held, ...d.counters]);
+        }
+        if (s.length) this.client.send({ t: 'in', s });
+      }
+    }
+  }
+}
+
+export { Bot };
