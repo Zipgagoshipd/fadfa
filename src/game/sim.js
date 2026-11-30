@@ -232,6 +232,33 @@ export class NpcEnt extends Ent {
     this.readBody(); this.record();
   }
   setGhost(on) { this.collider.setCollisionGroups(on ? GROUPS.ghost : this.baseGroups); }
+  writeData() {
+    const d = this.data;
+    const v = this.body ? this.body.linvel() : { x: 0, y: 0, z: 0 };
+    d[0] = (this.heldBy ? 1 : 0) | (this.knocked ? 2 : 0) | (this.grounded === false ? 4 : 0);
+    d[1] = Math.round(Math.min(255, Math.hypot(v.x, v.z) * 20));
+    for (let i = 0; i < 10; i++) d[2 + i] = (this.d && this.d[i]) | 0;
+  }
+  // 목표 지점으로 걷기 (속도 제어). 도착하면 true
+  walkTo(tx, tz, speed, dt, stopDist = 0.25) {
+    const t = this.body.translation();
+    const v = this.body.linvel();
+    const dx = tx - t.x, dz = tz - t.z;
+    const d = Math.hypot(dx, dz);
+    let vx = 0, vz = 0;
+    if (d > stopDist) { vx = dx / d * speed; vz = dz / d * speed; }
+    const k = Math.min(1, 10 * dt);
+    this.body.setLinvel({ x: v.x + (vx - v.x) * k, y: v.y, z: v.z + (vz - v.z) * k }, true);
+    if (d > stopDist) this.faceTo(Math.atan2(dx, dz), dt);
+    return d <= stopDist;
+  }
+  faceTo(yaw, dt, k = 10) {
+    let a = yaw - (this.yaw || 0);
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    this.yaw = (this.yaw || 0) + a * Math.min(1, k * dt);
+    this.body.setRotation(yawQuat(this.yaw), true);
+  }
   preStep(dt) {
     this.thrownT += dt;
     this.noGrabT = Math.max(0, this.noGrabT - dt);
@@ -411,7 +438,7 @@ export class Sim {
     // ── normal ──
     let mx = p.input.mx, mz = p.input.my;
     if (p.recover > 0) { mx *= 0.2; mz *= 0.2; }
-    let speed = P.speed;
+    let speed = P.speed * (p.speedMul ?? 1);
     if (p.holding) speed *= p.holding.kind === 'player' ? 0.82 : 0.93;
     p.desired.x = mx * speed; p.desired.z = mz * speed;
 
@@ -421,7 +448,7 @@ export class Sim {
       return;
     }
 
-    const accel = grounded ? P.accelG : P.accelA;
+    const accel = (grounded ? P.accelG : P.accelA) * (p.traction ?? 1);
     let dvx = p.desired.x - v.x, dvz = p.desired.z - v.z;
     const dl = Math.hypot(dvx, dvz), maxd = accel * dt;
     if (dl > maxd) { dvx *= maxd / dl; dvz *= maxd / dl; }
@@ -560,7 +587,10 @@ export class Sim {
       if (score < bestScore) { bestScore = score; best = e; }
     }
     p.grabSeq++;
-    if (!best) return false;
+    if (!best) {
+      if (this.stage && this.stage.onGrabEmpty) return this.stage.onGrabEmpty(p);
+      return false;
+    }
     if (best.kind === 'prop' && best.def.heavy) { this.attachHeavy(p, best); return true; }
     this.pickUp(p, best);
     return true;

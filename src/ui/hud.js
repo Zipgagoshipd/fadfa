@@ -17,6 +17,7 @@ export class Hud {
         <div class="goalbar"><i></i></div>
       </div>
       <div class="hud-money"><span class="won">0</span><span class="u">원</span></div>
+      <div class="hud-boss"><div class="nm">사장님 멘탈</div><div class="bar"><i></i><b></b></div></div>
       <div class="hud-banner"></div>
       <div class="hud-count"></div>
       <div class="hud-intro">
@@ -116,6 +117,8 @@ export class Hud {
         this.lastSec = sec;
       }
     }
+    this.q('.hud-clock .goal').style.display = h.goal ? '' : 'none';
+    this.q('.hud-clock .goalbar').style.display = h.goal ? '' : 'none';
     if (h.goal) {
       this.q('.goal .lbl').textContent = h.goal.label;
       this.q('.goal .cur').textContent = h.goal.cur;
@@ -133,6 +136,18 @@ export class Hud {
       this.lastMoney = h.money;
       this.q('.hud-money .won').textContent = formatWon(h.money);
     }
+  }
+
+  bossBar(b) {
+    const el = this.q('.hud-boss');
+    if (!b) { el.classList.remove('on'); return; }
+    el.classList.add('on');
+    const k = Math.max(0, b.hp / b.max);
+    if (this.lastBossK !== undefined && k < this.lastBossK) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); }
+    this.lastBossK = k;
+    el.querySelector('.bar i').style.transform = `scaleX(${k})`;
+    el.querySelector('.bar b').style.transform = `scaleX(${k})`;
+    el.classList.toggle('low', k <= 0.5);
   }
 
   tick(dt) {

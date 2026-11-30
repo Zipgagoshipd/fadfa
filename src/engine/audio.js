@@ -408,6 +408,12 @@ const SFX = {
     A.vox(d, t + 0.09, 0.05, { f0: b * 1.1, f1: b * 0.9, formants: [[1100, 1], [2400, 0.7]], peak: 0.35, q: 5 });
     A.vox(d, t + 0.17, 0.16, { f0: b * 1.4, f1: b * 0.8, formants: [[1000, 1], [2200, 0.6]], peak: 0.4, q: 5, vib: 40, vibRate: 18 });
   },
+  rooster(A, d, t) {
+    A.vox(d, t, 0.18, { f0: 520, f1: 700, formants: [[900, 1], [2200, 0.6]], peak: 0.45, q: 5 });
+    A.vox(d, t + 0.2, 0.14, { f0: 700, f1: 650, formants: [[900, 1], [2200, 0.6]], peak: 0.45, q: 5 });
+    A.vox(d, t + 0.36, 0.7, { f0: 820, f1: 560, formants: [[1000, 1], [2400, 0.6]], peak: 0.5, q: 5, vib: 30, vibRate: 9 });
+  },
+  baa(A, d, t) { A.vox(d, t, 0.6, { f0: 260, f1: 240, formants: [[520, 1], [1850, 0.7], [2600, 0.3]], peak: 0.4, vib: 35, vibRate: 8, q: 8 }); },
   beep(A, d, t) { A.tone(d, 'square', 1450, t, 0.18, { peak: 0.13, a: 0.002, rel: 0.01 }); },
   horn_small(A, d, t) { A.tone(d, 'square', 470, t, 0.25, { peak: 0.18 }); A.tone(d, 'square', 590, t, 0.25, { peak: 0.14 }); },
   truck_horn(A, d, t) {

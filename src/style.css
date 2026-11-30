@@ -111,3 +111,22 @@ html, body { margin: 0; height: 100%; background: #0c0d10; overflow: hidden; col
 .hud.intro .hud-stage, .hud.intro .hud-clock, .hud.intro .hud-money { opacity: 0; }
 .hud-stage, .hud-clock, .hud-money { transition: opacity .4s; }
 .hud.results .hud-clock, .hud.results .hud-money, .hud.results .hud-stage { opacity: 0; }
+
+.npc-bubble { position: absolute; left: 0; top: 0; display: none; align-items: center; gap: 4px; background: #fff; border: 3px solid var(--ink); border-radius: 14px; box-shadow: 3px 3px 0 var(--ink); padding: 3px 10px 3px 4px; font-family: var(--ui); font-size: 16px; white-space: nowrap; will-change: transform; }
+.npc-bubble[data-show="1"] { display: flex; }
+.npc-bubble img { width: 34px; height: 34px; }
+.npc-bubble .pat { position: absolute; left: 8px; right: 8px; bottom: -9px; height: 6px; background: #333; border: 2px solid var(--ink); border-radius: 3px; overflow: hidden; }
+.npc-bubble .pat b { display: block; height: 100%; transform-origin: left; }
+.npc-bubble.hurry { animation: hurry .3s infinite alternate; }
+@keyframes hurry { to { margin-top: -4px; } }
+.npc-bubble::after { content: ''; position: absolute; left: 50%; bottom: -15px; margin-left: -6px; border: 6px solid transparent; border-top: 7px solid var(--ink); }
+
+.hud-boss { position: absolute; left: 50%; top: 128px; transform: translateX(-50%) translateY(-20px); width: min(560px, 60vw); opacity: 0; transition: opacity .4s, transform .4s; }
+.hud-boss.on { opacity: 1; transform: translateX(-50%); }
+.hud-boss .nm { font-family: var(--display); font-size: 20px; color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; margin-bottom: 4px; }
+.hud-boss .bar { position: relative; height: 22px; background: #2a0f0f; border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); overflow: hidden; }
+.hud-boss .bar b { position: absolute; inset: 0; background: #fff; transform-origin: left; transition: transform .8s .3s; }
+.hud-boss .bar i { position: absolute; inset: 0; background: linear-gradient(#ff6a4a, #d8231a); transform-origin: left; transition: transform .15s; z-index: 1; }
+.hud-boss.low .bar i { background: linear-gradient(#ffd21f, #ff6a1a); animation: blink .4s steps(2) infinite; }
+.hud-boss.hit { animation: bossHit .3s; }
+@keyframes bossHit { 30% { transform: translateX(calc(-50% - 8px)) rotate(-1deg); } 60% { transform: translateX(calc(-50% + 8px)) rotate(1deg); } }

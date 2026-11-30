@@ -67,7 +67,7 @@ export class Renderer {
       this.ao = ao;
       composer.addPass(ao);
     } else this.ao = null;
-    this.bloom = new BloomEffect({ intensity: 0.75, luminanceThreshold: 0.82, luminanceSmoothing: 0.2, mipmapBlur: true, radius: 0.7 });
+    this.bloom = new BloomEffect({ intensity: 0.6, luminanceThreshold: 0.92, luminanceSmoothing: 0.15, mipmapBlur: true, radius: 0.65 });
     const vignette = new VignetteEffect({ darkness: 0.42, offset: 0.32 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
     const sat = new HueSaturationEffect({ saturation: 0.16 });
