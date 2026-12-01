@@ -16,11 +16,12 @@ export class MenuNav {
       if (!this.active || !this.items.length) return;
       if (code === 'ArrowDown' || code === 'KeyS') this.move(1);
       else if (code === 'ArrowUp' || code === 'KeyW') this.move(-1);
-      else if (code === 'Enter' || code === 'Space' || code === 'KeyJ' || code === 'KeyE') this.select();
+      else if (code === 'Enter' || (!this.strict && (code === 'Space' || code === 'KeyJ' || code === 'KeyE'))) this.select();
       else if (code === 'Escape' && this.onBack) this.onBack();
     });
   }
-  set(items, onBack) {
+  set(items, onBack, strict = false) {
+    this.strict = strict;
     this.items = items.filter(Boolean);
     this.idx = 0;
     this.onBack = onBack;
@@ -46,7 +47,7 @@ export class MenuNav {
       const s = this.app.input.get(id);
       if (!s) continue;
       if (this.cool <= 0 && Math.abs(s.my) > 0.6) { this.move(s.my > 0 ? 1 : -1); this.cool = 0.22; }
-      if (s.pressed & 1 || s.pressed & 2) this.select();
+      if (s.pressed & 1 || (!this.strict && s.pressed & 2)) this.select();
       if (s.pressed & 4 && this.onBack) this.onBack();
     }
   }
@@ -286,7 +287,7 @@ export class Screens {
         items2.push(this.btn('다시 하기', '', onRetry));
         items2.push(this.btn('대기실', 'ghost', onLobby));
         bw.append(...items2);
-        this.nav.set(items2);
+        this.nav.set(items2, null, true);
       } else bw.appendChild(h('<div class="waithost">방장이 고르는 중</div>'));
     }, t + 500);
     this.cur = 'results';
@@ -311,7 +312,7 @@ export class Screens {
     setTimeout(() => { countUp(el.querySelector('.sum b'), info.net, '원'); this.app.audio.sfx('register'); }, 600);
     setTimeout(() => { el.querySelector('.note').textContent = info.note; el.querySelector('.note').classList.add('on'); this.app.audio.sfx('stamp'); }, 2200);
     const bw = el.querySelector('.res-btns');
-    if (isHost) { const b = this.btn('대기실로', 'big', onLobby); bw.appendChild(b); setTimeout(() => this.nav.set([b]), 2400); } else bw.appendChild(h('<div class="waithost">방장이 고르는 중</div>'));
+    if (isHost) { const b = this.btn('대기실로', 'big', onLobby); bw.appendChild(b); setTimeout(() => this.nav.set([b], null, true), 2400); } else bw.appendChild(h('<div class="waithost">방장이 고르는 중</div>'));
     this.cur = 'payslip';
   }
 

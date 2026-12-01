@@ -251,6 +251,8 @@ export class App {
     else if (m.t === 'day') { this.stageIdx = m.day; this.a.stageIndex = m.day; }
     else if (m.t === 'stage') {
       if (!this.session || this.state !== 'game') this.beginGameView();
+      this.screens.clear();
+      this.closePause();
       this.stageIdx = m.day ?? this.stageIdx;
       this.a.stageIndex = this.stageIdx;
       this.session.clientMessage(m);
@@ -294,6 +296,8 @@ export class App {
     this.a.stageIndex = this.stageIdx;
     this.a.input.kbBActive = roster.some((r) => r.device === 'kbB');
     if (!this.session || this.state !== 'game') this.beginGameView();
+    this.screens.clear();
+    this.closePause();
     this.session.history = this.session.history || [];
     this.lastRoster = roster;
     if (this.host) this.host.broadcast({ t: 'day', day: this.stageIdx });
