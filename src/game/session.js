@@ -141,6 +141,7 @@ export class Session {
 
   finish() {
     const res = this.logic.results();
+    gradeResult(res);
     const players = this.roster.map((r) => ({ slot: r.slot, charId: r.charId, stats: r.ent ? r.ent.stats : {} }));
     res.awards = computeAwards(players, res);
     this.totalMoney += res.money;
@@ -211,3 +212,19 @@ export class Session {
 }
 
 function slim(r) { return { slot: r.slot, charId: r.charId, name: r.name }; }
+
+// 등급: 목표 달성 여부 + 돈. 목표는 채웠어도 적자면 '깐다'
+export function gradeResult(res) {
+  const met = !!res.pass;
+  let pos = 0, neg = 0;
+  for (const l of res.lines || []) { if (l.amount > 0) pos += l.amount; else neg -= l.amount; }
+  let grade;
+  if (met && res.money <= 0) grade = 'debt';
+  else if (met && res.great && res.money > 0 && neg <= pos * 0.25) grade = 'great';
+  else if (met) grade = 'pass';
+  else grade = 'fail';
+  res.grade = grade;
+  res.pass = grade === 'pass' || grade === 'great';
+  res.great = grade === 'great';
+  return res;
+}

@@ -130,3 +130,6 @@ html, body { margin: 0; height: 100%; background: #0c0d10; overflow: hidden; col
 .hud-boss.low .bar i { background: linear-gradient(#ffd21f, #ff6a1a); animation: blink .4s steps(2) infinite; }
 .hud-boss.hit { animation: bossHit .3s; }
 @keyframes bossHit { 30% { transform: translateX(calc(-50% - 8px)) rotate(-1deg); } 60% { transform: translateX(calc(-50% + 8px)) rotate(1deg); } }
+
+.css-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 1; display: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,.38) 100%); }
+body.q-low .css-vignette { display: block; }

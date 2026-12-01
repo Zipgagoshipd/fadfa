@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeEntView, CameraRig } from './view.js';
 import { Builder } from './build.js';
+import { batchStatic } from './batch.js';
 
 // 모든 클라이언트 공통: 엔티티 외형 관리 + 이벤트 연출 + 카메라
 export class GameView {
@@ -26,12 +27,33 @@ export class GameView {
     const b = new Builder(group, sim || null);
     const refs = stage.buildStatic(b, { seed });
     this.stageView = stage.createView ? stage.createView(this.ctx, refs) : null;
+    this.batchInfo = batchStatic(group);
+    if (this.ctx.renderer) {
+      this.ctx.renderer.applyShadowSize(group);
+      this.warmup();
+    }
     this.camRig.setStage(stage.camera || {});
     this.ctx.stepSfx = stage.stepSfx || 'step';
     this.stage = stage;
     // 그림자 캐스팅 정리
     group.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
     return refs;
+  }
+
+  // 처음 쓰는 재질을 미리 컴파일 (게임 중 첫 폭발 같은 순간에 멈추지 않게)
+  warmup() {
+    const fx = this.ctx.fx;
+    const r = this.ctx.renderer.renderer;
+    const tmp = [];
+    if (fx.debris) { fx.debris.mesh.count = 1; }
+    const ball = new THREE.Mesh(fx.flashes.geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
+    const ring = new THREE.Mesh(fx.rings.geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }));
+    ball.position.set(0, -50, 0); ring.position.set(0, -50, 0);
+    this.ctx.scene.add(ball, ring);
+    tmp.push(ball, ring);
+    try { r.compile(this.ctx.scene, this.ctx.camera); } catch (e) { /* 무시 */ }
+    for (const m of tmp) { this.ctx.scene.remove(m); m.material.dispose(); }
+    if (fx.debris) fx.debris.mesh.count = 0;
   }
 
   handle(ev) {

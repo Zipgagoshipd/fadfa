@@ -294,24 +294,24 @@ function buildStatic(b) {
       const sold = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.5), new THREE.MeshStandardMaterial({ map: signTex('품절', { w: 256, h: 128, bg: '#e8323a', fg: '#fff', border: false }), roughness: 0.5, transparent: true }));
       sold.position.copy(tag.position).add(new THREE.Vector3(0, 0.5, 0.05));
       sold.visible = false;
+      sold.userData.dynamic = true;
       g.add(sold);
       refs.disp.push({ sold, tag });
     }
   }
   // 조명 (형광등 느낌)
   if (g) {
-    g.add(new THREE.HemisphereLight(0xeef4ff, 0x6f6a60, 0.7));
+    g.add(new THREE.HemisphereLight(0xeef4ff, 0x77716a, 0.95));
     const sun = new THREE.DirectionalLight(0xffffff, 1.05);
     sun.position.set(-5, 16, 8); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera; sc.left = -13; sc.right = 13; sc.top = 10; sc.bottom = -10; sc.far = 40;
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
     g.add(sun);
-    for (const [x, z] of [[-6, -3], [0, -3], [6, -3], [-6, 3], [0, 3], [6, 3]]) {
-      const l = new THREE.PointLight(0xf4f8ff, 3.2, 9, 1.8); l.position.set(x, 3.4, z); g.add(l);
-    }
+
     // 바닥 물기 (이벤트)
     const wet = new THREE.Mesh(new THREE.PlaneGeometry(WET.x1 - WET.x0, WET.z1 - WET.z0), new THREE.MeshStandardMaterial({ color: 0x8fc9ff, transparent: true, opacity: 0.0, roughness: 0.02, metalness: 0.4, depthWrite: false }));
     wet.rotation.x = -Math.PI / 2; wet.position.set((WET.x0 + WET.x1) / 2, 0.01, (WET.z0 + WET.z1) / 2);
+    wet.userData.dynamic = true;
     g.add(wet);
     refs.wet = wet;
   }

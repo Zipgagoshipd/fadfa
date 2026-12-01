@@ -7,6 +7,7 @@ import { RAPIER, yawQuat, quatFromAxisAngle, quatMul } from '../physics.js';
 import { GROUPS } from '../../config.js';
 import { grimeTex, signTex, canvas, toTex, cached } from '../../engine/canvasTex.js';
 import { mats, decal } from './common.js';
+import { lightPool } from '../batch.js';
 import { humanoidView } from '../npcs.js';
 import { mulberry32, clamp, formatWon } from '../../util/math.js';
 
@@ -170,14 +171,19 @@ function buildStatic(b) {
       for (let yy = 4; yy < 128; yy += 10) for (let xx = 4; xx < 64; xx += 10) { const on = Math.random() < 0.45; x.fillStyle = on ? (Math.random() < 0.7 ? '#ffd98a' : '#a8d8ff') : '#1a1e2a'; x.fillRect(xx, yy, 6, 6); }
       const t = toTex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
     });
+    // 빌딩은 재질 하나를 같이 쓰고 창문 반복은 UV에 구워 넣음 → 한 번에 그려짐
+    const cityMat = new THREE.MeshBasicMaterial({ map: winTex, color: 0xd8d8d8 });
     for (let i = 0; i < 60; i++) {
       const a = r() * Math.PI * 2, dist = 22 + r() * 30;
       const x = Math.cos(a) * dist, z = Math.sin(a) * dist * 0.8 - 6;
       if (z > 10 && Math.abs(x) < 25) continue;
       const w = 4 + r() * 6, h = 10 + r() * 40, d = 4 + r() * 6;
-      const tex = winTex.clone(); tex.needsUpdate = true; tex.repeat.set(w / 4, h / 8);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55, roughness: 0.8 }));
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const uv = geo.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * w / 4, uv.getY(k) * h / 8);
+      const m = new THREE.Mesh(geo, cityMat);
       m.position.set(x, -h / 2 + (r() * 8 - 6), z);
+      m.castShadow = false; m.receiveShadow = false;
       g.add(m);
     }
     // 네온 간판
@@ -256,8 +262,8 @@ function buildStatic(b) {
     const sc = moonL.shadow.camera; sc.left = -14; sc.right = 14; sc.top = 11; sc.bottom = -11; sc.far = 50;
     moonL.shadow.bias = -0.0004; moonL.shadow.normalBias = 0.03;
     g.add(moonL);
-    const warm = new THREE.PointLight(0xffb070, 18, 14, 1.6); warm.position.set(-6, 3.5, 4); g.add(warm);
-    const cool = new THREE.PointLight(0x8ab8ff, 14, 14, 1.6); cool.position.set(6, 3.5, 4); g.add(cool);
+    lightPool(g, -6, 4, 4.5, 0xffb070, 0.28);
+    lightPool(g, 6, 4, 4.5, 0x8ab8ff, 0.25);
     refs.bossLight = new THREE.PointLight(0xff3a2a, 0, 12, 1.5); refs.bossLight.position.set(0, 5, -3); g.add(refs.bossLight);
   }
   return refs;

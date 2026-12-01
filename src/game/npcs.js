@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { defineNpc } from './view.js';
 import { Animator } from './anim.js';
 import { canvas, toTex, cached } from '../engine/canvasTex.js';
@@ -124,6 +125,40 @@ export function humanoidView(ctx, ev, opts = {}) {
   return view;
 }
 
+// 여러 부품을 정점 색으로 합쳐 메시 하나로 (그리기 호출 줄이기)
+const vcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+function mergeDirect(group, cast = true) {
+  const parts = group.children.filter((c) => c.isMesh && !c.userData.keep);
+  if (parts.length < 2) return;
+  const geos = parts.map((m) => {
+    m.updateMatrix();
+    const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', src.attributes.position);
+    g.setAttribute('normal', src.attributes.normal);
+    g.applyMatrix4(m.matrix);
+    const n = g.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    const c = m.material.color;
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
+  });
+  const merged = mergeGeometries(geos, false);
+  if (!merged) return;
+  for (const m of parts) group.remove(m);
+  const mesh = new THREE.Mesh(merged, vcMat);
+  mesh.castShadow = cast;
+  group.add(mesh);
+}
+function compact(p) {
+  mergeDirect(p.g);
+  if (p.neck) mergeDirect(p.neck, false);
+  if (p.legs) p.legs.forEach((l) => mergeDirect(l, false));
+  if (p.wings) p.wings.forEach((w) => mergeDirect(w, false));
+  return p;
+}
+
 // ───────── 닭 ─────────
 function chickenMesh(opts = {}) {
   const g = new THREE.Group();
@@ -199,7 +234,7 @@ function animalView(ctx, ev, makeMesh, opts = {}) {
   return view;
 }
 
-defineNpc('chicken', { build: (ctx, ev) => animalView(ctx, ev, (i) => chickenMesh({ color: i.gold ? 0xffc62e : 0xf6f3ea }), { center: 0.3 }) });
+defineNpc('chicken', { build: (ctx, ev) => animalView(ctx, ev, (i) => compact(chickenMesh({ color: i.gold ? 0xffc62e : 0xf6f3ea })), { center: 0.3 }) });
 defineNpc('rooster', {
   build: (ctx, ev) => animalView(ctx, ev, () => {
     const p = chickenMesh({ color: 0x8a3b1c, scale: 3.2 });
@@ -209,7 +244,7 @@ defineNpc('rooster', {
       const f = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.45, 6), tailMat);
       f.position.set((i - 1.5) * 0.06, 0.55, -0.3); f.rotation.x = -0.4 - i * 0.12; p.g.add(f);
     }
-    return p;
+    return compact(p);
   }, { center: 0.95 }),
 });
 defineNpc('pigeon', {
@@ -218,7 +253,7 @@ defineNpc('pigeon', {
     p.neck.children.forEach((c) => { if (c.material && c.material.color.getHex() === 0xe0281e) c.visible = false; });
     const sheen = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshStandardMaterial({ color: 0x3f8f6b, roughness: 0.3, metalness: 0.5 }));
     sheen.position.set(0, 0.36, 0.14); sheen.scale.set(1, 0.7, 0.8); p.g.add(sheen);
-    return p;
+    return compact(p);
   }, { center: 0.22 }),
 });
 defineNpc('sheep', {
@@ -246,6 +281,6 @@ defineNpc('sheep', {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.42, 6), face);
       m.position.y = -0.21; l.add(m); legs.push(l);
     }
-    return { g, neck, legs };
+    return compact({ g, neck, legs });
   }, { center: 0.5 }),
 });

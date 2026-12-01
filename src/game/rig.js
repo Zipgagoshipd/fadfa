@@ -27,7 +27,6 @@ const _v = new THREE.Vector3();
 const _s = new THREE.Vector3();
 
 function restInfo(root, bone) {
-  root.updateMatrixWorld(true);
   const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const pm = new THREE.Matrix4().multiplyMatrices(rootInv, bone.parent.matrixWorld);
   const P = new THREE.Quaternion();
@@ -78,6 +77,7 @@ export class CharacterRig {
     this.rest = new Array(NB);
     const byName = {};
     model.traverse((o) => { if (o.isBone) byName[o.name] = o; });
+    model.updateMatrixWorld(true);
     BONE_KEYS.forEach((k, i) => {
       const b = byName[BONE_NAMES[k]];
       if (!b) throw new Error('bone missing ' + BONE_NAMES[k]);
@@ -98,6 +98,20 @@ export class CharacterRig {
     this.handBoneR = byName.wristR;
     this.meshes = [];
     model.traverse((o) => { if (o.isMesh) this.meshes.push(o); });
+    // 옷/신발/안경이 뼈대 하나를 같이 쓰게 함 (프레임마다 뼈 계산 1번)
+    let shared = null;
+    for (const m of this.meshes) {
+      if (!m.isSkinnedMesh) continue;
+      if (!shared) { shared = m.skeleton; continue; }
+      const sk = m.skeleton;
+      if (sk.bones.length !== shared.bones.length) continue;
+      let same = true;
+      for (let i = 0; i < sk.boneInverses.length && same; i++) {
+        const a = sk.boneInverses[i].elements, b = shared.boneInverses[i].elements;
+        for (let k = 0; k < 16; k++) if (Math.abs(a[k] - b[k]) > 1e-5) { same = false; break; }
+      }
+      if (same) m.skeleton = shared;
+    }
   }
 
   // pose: Float32Array(NB*3) 오일러(모델 정지 공간 기준) + grip

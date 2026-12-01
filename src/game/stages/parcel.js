@@ -7,15 +7,21 @@ import { RAPIER, yawQuat, quatFromAxisAngle } from '../physics.js';
 import { GROUPS, G, groups } from '../../config.js';
 import { boxTex, grimeTex, signTex, stripeTex, textTex, canvas, toTex } from '../../engine/canvasTex.js';
 import { mats, hangingLamp, floorLine, decal } from './common.js';
+import { lightPool, batchStatic } from '../batch.js';
 import { mulberry32, clamp, formatWon } from '../../util/math.js';
 
 // ───────────────────────── 상자들 ─────────────────────────
-const tapeTex = () => boxTex('normal');
+// 같은 종류 상자는 재질/모양을 공유 (그리기 비용 줄이기)
+const boxMatCache = new Map();
+const boxGeoCache = new Map();
+function boxMat(kind) {
+  if (!boxMatCache.has(kind)) boxMatCache.set(kind, new THREE.MeshStandardMaterial({ map: boxTex(kind), roughness: 0.92 }));
+  return boxMatCache.get(kind);
+}
 function boxMesh(kind, w, h, d) {
-  const side = new THREE.MeshStandardMaterial({ map: boxTex(kind), roughness: 0.92 });
-  const top = new THREE.MeshStandardMaterial({ map: boxTex(kind === 'heavy' ? 'heavy' : 'small'), roughness: 0.92 });
-  const geo = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.06);
-  const mesh = new THREE.Mesh(geo, [side, side, top, top, side, side]);
+  const key = `${w.toFixed(2)},${h.toFixed(2)},${d.toFixed(2)}`;
+  if (!boxGeoCache.has(key)) boxGeoCache.set(key, new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.06));
+  const mesh = new THREE.Mesh(boxGeoCache.get(key), boxMat(kind));
   mesh.castShadow = true; mesh.receiveShadow = true;
   return mesh;
 }
@@ -161,10 +167,7 @@ defineNpc('truck', {
     const glass = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, W - 0.3), new THREE.MeshStandardMaterial({ color: 0x223344, roughness: 0.1, metalness: 0.8 }));
     glass.position.set(1.1, 2.3, 0); cab.add(glass);
     root.add(cab);
-    // 적재함 안 조명
-    const lamp = new THREE.PointLight(0xfff2d8, 10, 8, 1.8);
-    lamp.position.set(inner / 2, TRUCK.bed + 2.2, 0);
-    root.add(lamp);
+    batchStatic(root);
     ctx.scene.add(root);
     return {
       root,
@@ -200,12 +203,13 @@ defineNpc('forklift', {
     // 경광등
     const beaconMat = new THREE.MeshStandardMaterial({ color: 0x552200, emissive: 0xff7a00, emissiveIntensity: 4, transparent: true, opacity: 0.9 });
     const beacon = add(new THREE.CylinderGeometry(0.09, 0.11, 0.16, 12), beaconMat, 0, 2.56, -0.3);
-    const blight = new THREE.PointLight(0xff8a00, 6, 6, 2);
-    blight.position.set(0, 2.7, -0.3);
-    root.add(blight);
+
     // 무인 표지
     const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.3), new THREE.MeshStandardMaterial({ map: signTex('무인운행', { w: 384, h: 128, bg: '#111', fg: '#ffd21f', border: false }), roughness: 0.6 }));
     tag.position.set(0, 0.9, -1.01); tag.rotation.y = Math.PI; root.add(tag);
+    wheels.forEach((w) => { w.userData.dynamic = true; });
+    beacon.userData.dynamic = true;
+    batchStatic(root);
     ctx.scene.add(root);
     let lastBeep = 0;
     const last = new THREE.Vector3();
@@ -217,7 +221,7 @@ defineNpc('forklift', {
         last.copy(root.position);
         for (const w of wheels) w.rotation.x += v * dt / 0.28;
         beacon.rotation.y += dt * 8;
-        blight.intensity = 4 + Math.sin(time * 12) * 3;
+        beaconMat.emissiveIntensity = 3 + Math.sin(time * 12) * 2.5;
         if (v > 0.3 && time - lastBeep > 0.55 && ctx.audio) { lastBeep = time; ctx.audio.sfx('beep', { pos: root.position, vol: 0.35 }); }
       },
       dispose() { ctx.scene.remove(root); },
@@ -308,11 +312,12 @@ function buildStatic(b, ctx) {
       for (const lv of [1.96, 3.76, 5.56]) {
         let x = rx + 0.4;
         while (x < rx + 3.2) {
-          const w = 0.5 + r() * 0.7, h = 0.35 + r() * 0.9;
+          const w = Math.round((0.5 + r() * 0.7) * 10) / 10, h = Math.round((0.35 + r() * 0.9) * 10) / 10;
           if (x + w > rx + 3.4) break;
           const m = boxMesh(r() < 0.8 ? 'normal' : 'heavy', w, Math.min(h, 1.5), 0.9);
           m.position.set(x + w / 2, lv + Math.min(h, 1.5) / 2 + 0.06, -7.4);
           m.rotation.y = (r() - 0.5) * 0.1;
+          m.castShadow = false;
           g.add(m);
           x += w + 0.06;
         }
@@ -377,6 +382,7 @@ function buildStatic(b, ctx) {
       const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 1.5), curtainMat);
       strip.position.set(ARENA.minX + 0.05, BELT.h + 0.8, BELT.z - 0.72 + i * 0.24);
       strip.rotation.y = Math.PI / 2;
+      strip.userData.dynamic = true;
       g.add(strip);
       refs.curtain.push(strip);
     }
@@ -389,9 +395,7 @@ function buildStatic(b, ctx) {
     pole.position.set(BELT.x1 - 0.3, BELT.h + 0.3, BELT.z - BELT.w / 2 - 0.1);
     g.add(pole);
     refs.beacon = beacon;
-    refs.beaconLight = new THREE.PointLight(0xff7a00, 0, 7, 2);
-    refs.beaconLight.position.copy(beacon.position).add(new THREE.Vector3(0, 0.3, 0.4));
-    g.add(refs.beaconLight);
+    beacon.userData.dynamic = true;
   }
 
   // 도크 램프 (트럭으로 올라가는 경사판)
@@ -433,6 +437,7 @@ function buildStatic(b, ctx) {
     lid.position.z = DUMP.z - DUMP.d / 2;
     lid.rotation.x = -2.1;
     lid.castShadow = true;
+    lid.userData.dynamic = true;
     g.add(lid);
     refs.lid = lid;
     decal(g, signTex('폐기', { w: 256, h: 128, bg: '#f4f4f0', fg: '#1f5fae' }), DUMP.x, DUMP.h * 0.55, DUMP.z + DUMP.d / 2 + 0.06, 1.1, 0.55, [0, 0, 0]);
@@ -474,6 +479,7 @@ function buildStatic(b, ctx) {
     const mh = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.45, 0.02), handMat); mh.geometry.translate(0, 0.22, 0);
     hh.position.copy(clockFace.position).add(new THREE.Vector3(0, 0, 0.02));
     mh.position.copy(clockFace.position).add(new THREE.Vector3(0, 0, 0.03));
+    hh.userData.dynamic = true; mh.userData.dynamic = true;
     g.add(hh, mh);
     refs.clock = { hh, mh };
     for (let i = 0; i < 12; i++) {
@@ -496,7 +502,7 @@ function buildStatic(b, ctx) {
 
   // 조명
   if (g) {
-    const hemi = new THREE.HemisphereLight(0x9fb4d8, 0x3a3430, 0.9);
+    const hemi = new THREE.HemisphereLight(0xb4c2de, 0x4a4238, 0.9);
     g.add(hemi);
     const sun = new THREE.DirectionalLight(0xdfe8ff, 1.6);
     sun.position.set(-6, 18, 9);
@@ -508,10 +514,10 @@ function buildStatic(b, ctx) {
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;
     g.add(sun, sun.target);
-    refs.lamps = [];
-    for (const [x, z] of [[-9, -2.5], [-3, -2.5], [3, -2.5], [-9, 3.5], [-3, 3.5], [3, 3.5], [9, 3.5]]) {
-      refs.lamps.push(hangingLamp(g, x, 6.0, z, { color: 0xffd8a0, intensity: 16, distance: 13, mesh: false }));
-    }
+    // 천장등 대신 바닥 빛 웅덩이 (조명 계산 비용 없음)
+    for (const [x, z] of [[-9, -2.5], [-3, -2.5], [3, -2.5], [-9, 3.5], [-3, 3.5], [3, 3.5], [9, 3.5]]) lightPool(g, x, z, 4.2, 0xffcf8a, 0.32);
+    lightPool(g, 10.5, 0, 3.6, 0xfff0d0, 0.28, TRUCK.bed + 0.01);
+    hemi.intensity = 1.15;
   }
   return refs;
 }
@@ -904,7 +910,6 @@ class ParcelView {
     if (r.beacon) {
       const on = this.rush ? (Math.sin(time * 14) > 0 ? 1 : 0) : 0;
       r.beacon.material.emissiveIntensity = on * 8;
-      r.beaconLight.intensity = on * 14;
       r.beacon.rotation.y += dt * 10;
     }
     if (r.curtain) r.curtain.forEach((s, i) => { s.rotation.x = Math.sin(time * 2 + i) * 0.05; });

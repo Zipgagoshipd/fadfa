@@ -156,3 +156,5 @@ kbd { display: inline-block; font-family: var(--mono); font-size: 12px; font-wei
 
 .settings .credits { margin-top: 12px; padding-top: 10px; border-top: 2px dashed rgba(0,0,0,.3); font-family: var(--ui); font-size: 12px; line-height: 1.5; max-width: 460px; opacity: .75; }
 .settings .credits b { font-family: var(--display); font-weight: normal; margin-right: 4px; }
+.boss-stamp.debt { font-size: 23px; color: #8a1010; border-color: #8a1010; transform: rotate(-24deg) scale(3); }
+.boss-stamp.debt.on { transform: rotate(-24deg) scale(1); }

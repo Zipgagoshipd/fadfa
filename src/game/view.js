@@ -4,6 +4,7 @@ import { PROPS } from './propdefs.js';
 import { CHAR_BY_ID } from '../config.js';
 import { P } from './sim.js';
 import { damp, clamp } from '../util/math.js';
+import { device } from '../engine/device.js';
 
 export const NPCS = {}; // model → { build(init, ctx) → view {root, apply(state), update(dt), dispose()} }
 export function defineNpc(key, def) { NPCS[key] = def; }
@@ -318,7 +319,8 @@ export class CameraRig {
       const aspect = this.camera.aspect;
       const needX = (spanX + 7) / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * aspect);
       const needZ = (spanZ + 6) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)) * 1.15;
-      dist = clamp(Math.max(needX, needZ, this.minDist), this.minDist, this.maxDist);
+      const zk = device.phone ? 0.88 : 1;
+      dist = clamp(Math.max(needX, needZ, this.minDist * zk), this.minDist * zk, this.maxDist * zk);
       tx = b.centerX !== undefined ? tx * (1 - (b.pull ?? 0.35)) + b.centerX * (b.pull ?? 0.35) : tx;
       tz = b.centerZ !== undefined ? tz * (1 - (b.pull ?? 0.35)) + b.centerZ * (b.pull ?? 0.35) : tz;
       tx = clamp(tx, b.minX, b.maxX); tz = clamp(tz, b.minZ, b.maxZ);

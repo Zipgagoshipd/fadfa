@@ -15,6 +15,9 @@ import { initPhysics } from './game/physics.js';
 import { Session } from './game/session.js';
 import { Hud } from './ui/hud.js';
 import { App } from './app.js';
+import { detectDevice, lockGestures, device } from './engine/device.js';
+import { TouchControls } from './ui/touch.js';
+import './ui/touch.css';
 import { Bot } from './dev/bot.js';
 import { CHARACTERS } from './config.js';
 
@@ -27,6 +30,9 @@ async function boot() {
   const bar = loading.querySelector('.fill');
   const q = new URLSearchParams(location.search);
   if (q.get('q')) localStorage.setItem('mwm.quality', q.get('q'));
+  detectDevice();
+  lockGestures();
+  app.device = device;
   const renderer = new Renderer(root);
   const overlay = document.createElement('div');
   overlay.className = 'overlay3d';
@@ -37,11 +43,14 @@ async function boot() {
   app.audio = new AudioEngine();
   const unlock = () => app.audio.unlock();
   window.addEventListener('pointerdown', unlock);
+  window.addEventListener('touchend', unlock);
   window.addEventListener('keydown', unlock);
   app.fx = new FX(renderer.scene, overlay, renderer.camera);
   app.ctx = { scene: renderer.scene, camera: renderer.camera, assets: app.assets, audio: app.audio, fx: app.fx, overlay, renderer };
   app.hud = new Hud(root, app);
   app.ctx.hud = app.hud;
+  app.touch = new TouchControls(app);
+  app.input.touch = app.touch;
   let pa = 0, pb = 0;
   const prog = () => { bar.style.transform = `scaleX(${pa * 0.75 + pb * 0.25})`; };
   await Promise.all([app.assets.load((k) => { pa = k; prog(); }), app.audio.preload((k) => { pb = k; prog(); }), initPhysics()]);
@@ -57,7 +66,7 @@ async function boot() {
     const roster = [];
     for (let i = 0; i < n; i++) {
       const bot = i > 0 || q.get('bots');
-      roster.push({ slot: i, charId: CHARACTERS[i].id, name: CHARACTERS[i].name, local: !bot, device: 'kbA', bot: bot ? new Bot(i + 1) : null });
+      roster.push({ slot: i, charId: CHARACTERS[i].id, name: CHARACTERS[i].name, local: !bot, device: device.touch ? 'touch' : 'kbA', bot: bot ? new Bot(i + 1) : null });
     }
     ctl.state = 'game';
     ctl.session = new Session(app, 'host', null);
@@ -85,6 +94,7 @@ async function boot() {
     const dt = Math.min(0.1, raw) * (app.timeScale || 1);
     last = now;
     fpsAcc += raw; fpsN++;
+    renderer.perfTick(raw);
     if (fpsAcc > 1) { window.__fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
     app.input.poll();
     ctl.update(dt);
@@ -95,6 +105,18 @@ async function boot() {
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+  // 방장이 다른 탭을 보고 있어도 게임이 멈추지 않게: 숨겨진 동안은 워커 타이머로 진행
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50);'], { type: 'text/javascript' })));
+    let hiddenLast = performance.now();
+    w.onmessage = () => {
+      const now = performance.now();
+      if (!document.hidden) { hiddenLast = now; return; }
+      const dt = Math.min(0.1, (now - hiddenLast) / 1000);
+      hiddenLast = now;
+      if (app.session && app.session.role === 'host' && app.session.net) { app.input.poll(); ctl.update(dt); }
+    };
+  } catch (e) { /* 워커 못 쓰는 환경 */ }
   window.__ready = true;
 }
 

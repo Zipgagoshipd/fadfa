@@ -30,7 +30,7 @@ export class InputManager {
     });
     window.addEventListener('keyup', (e) => { this.down.delete(e.code); });
     window.addEventListener('blur', () => this.down.clear());
-    for (const id of ['kbA', 'kbB', 'pad0', 'pad1', 'pad2', 'pad3']) {
+    for (const id of ['kbA', 'kbB', 'pad0', 'pad1', 'pad2', 'pad3', 'touch']) {
       this.devState[id] = { mx: 0, my: 0, held: 0, prevHeld: 0, pressed: 0, counters: [0, 0, 0, 0], any: false };
     }
   }
@@ -42,7 +42,10 @@ export class InputManager {
     for (const id of Object.keys(this.devState)) {
       const s = this.devState[id];
       let mx = 0, my = 0, held = 0;
-      if (id === 'kbA' || id === 'kbB') {
+      if (id === 'touch') {
+        const t = this.touch && this.touch.visible ? this.touch.state : null;
+        if (t) { mx = t.mx; my = t.my; held = t.held; }
+      } else if (id === 'kbA' || id === 'kbB') {
         const m = KB[id];
         const k = (list) => list.some((c) => this.down.has(c));
         let up = k(m.up), dn = k(m.down), lf = k(m.left), rt = k(m.right);
@@ -85,7 +88,7 @@ export class InputManager {
   // 아직 배정 안 된 장치 중 버튼 누른 것
   detectJoin(assigned) {
     for (const id of Object.keys(this.devState)) {
-      if (assigned.has(id)) continue;
+      if (assigned.has(id) || id === 'touch') continue;
       const s = this.devState[id];
       if (s.pressed & (BIT.jump | BIT.grab)) return id;
     }
@@ -103,4 +106,4 @@ function isTyping(e) {
   return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
 }
 
-export const DEVICE_LABEL = { kbA: '키보드 왼쪽', kbB: '키보드 오른쪽', pad0: '패드 1', pad1: '패드 2', pad2: '패드 3', pad3: '패드 4' };
+export const DEVICE_LABEL = { kbA: '키보드 왼쪽', kbB: '키보드 오른쪽', pad0: '패드 1', pad1: '패드 2', pad2: '패드 3', pad3: '패드 4', touch: '터치' };

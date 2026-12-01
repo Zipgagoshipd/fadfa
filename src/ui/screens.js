@@ -1,7 +1,14 @@
 import { CHARACTERS, CHAR_BY_ID } from '../config.js';
 import { DEVICE_LABEL } from '../engine/input.js';
 import { formatWon } from '../util/math.js';
+import { device, canFullscreen, toggleFullscreen, setTouchMode } from '../engine/device.js';
 
+const STAMP = {
+  great: ['great', '정직원\n제안'],
+  pass: ['pass', '내일도\n나와'],
+  debt: ['fail debt', '월급에서\n깐다'],
+  fail: ['fail', '내일부터\n나오지 마'],
+};
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 
 // 키보드/패드로 메뉴 이동
@@ -87,6 +94,10 @@ export class Screens {
     const b2 = this.btn('친구 가게로 출근', '', onJoin);
     const b3 = this.btn('설정', 'small', onSettings);
     menu.append(b1, b2, b3);
+    if (device.touch && canFullscreen()) {
+      const fs = this.btn('전체 화면', 'small fsbtn', () => toggleFullscreen());
+      el.appendChild(fs);
+    }
     this.root.appendChild(el);
     this.nav.set([b1, b2, b3]);
     this.cur = 'title';
@@ -133,6 +144,7 @@ export class Screens {
       </div>
       <div class="sched paper"><div class="hd">근무표</div><div class="list"></div></div>
       <div class="slots"></div>
+      <button class="touch-join">참가하기</button>
       <div class="lob-bottom">
         <div class="keys"></div>
         <div class="startwrap"></div>
@@ -159,19 +171,23 @@ export class Screens {
         <div class="who"></div>
         <div class="pick"><button class="arr l">‹</button><b class="nm"></b><button class="arr r">›</button></div>
         <div class="dev"></div>
+        <button class="readybtn">준비</button>
         <div class="stampmark">출근</div>
-        <div class="empty">빈자리<small>점프나 잡기 버튼</small></div>
+        <div class="empty">빈자리<small>${device.touch ? '' : '점프나 잡기 버튼'}</small></div>
       </div>`);
+      c.querySelector('.readybtn').addEventListener('click', () => { opts.onReady(i); });
       c.querySelector('.arr.l').addEventListener('click', () => opts.onPick(i, -1));
       c.querySelector('.arr.r').addEventListener('click', () => opts.onPick(i, 1));
       c.querySelector('.nm').addEventListener('click', () => opts.onReady(i));
       slots.appendChild(c);
     }
-    // 키 안내
-    el.querySelector('.keys').innerHTML = keyLegend();
+    // 키 안내 (터치 기기는 생략)
+    el.querySelector('.keys').innerHTML = device.touch ? '' : keyLegend();
+    const tj = el.querySelector('.touch-join');
+    tj.addEventListener('click', () => { this.app.audio.unlock(); this.app.audio.sfx('click'); opts.onTouchJoin && opts.onTouchJoin(); });
     // 시작 버튼
     const sw = el.querySelector('.startwrap');
-    this.startBtn = this.btn('출근 <small>Enter</small>', 'big start', () => opts.onStart());
+    this.startBtn = this.btn(device.touch ? '출근' : '출근 <small>Enter</small>', 'big start', () => opts.onStart());
     sw.appendChild(this.startBtn);
     this.updateLobby(opts.state);
   }
@@ -217,6 +233,8 @@ export class Screens {
         c.querySelector('.who').textContent = `${i + 1}P`;
       }
     });
+    el.querySelector('.touch-join').style.display = device.touch && !state.touchJoined && joined < 5 ? '' : 'none';
+    cards.forEach((c, i) => { const s = state.slots[i]; const rb = c.querySelector('.readybtn'); rb.textContent = s && s.ready ? '취소' : '준비'; });
     const canStart = opts.isHost && joined > 0 && ready === joined;
     this.startBtn.disabled = !canStart;
     this.startBtn.style.display = opts.isHost ? '' : 'none';
@@ -248,7 +266,7 @@ export class Screens {
           <div class="rc-line dash"></div>
           <div class="barcode"></div>
         </div>
-        <div class="boss-stamp ${res.pass ? (res.great ? 'great' : 'pass') : 'fail'}">${res.pass ? (res.great ? '정직원\n제안' : '내일도\n나와') : '내일부터\n나오지 마'}</div>
+        <div class="boss-stamp ${STAMP[res.grade || (res.pass ? (res.great ? 'great' : 'pass') : 'fail')][0]}">${STAMP[res.grade || (res.pass ? (res.great ? 'great' : 'pass') : 'fail')][1]}</div>
       </div>
       <div class="res-btns"></div>
     </div>`);
@@ -336,9 +354,10 @@ export class Screens {
       <label>전체 소리 <input type="range" min="0" max="1" step="0.05" data-k="master"></label>
       <label>음악 <input type="range" min="0" max="1" step="0.05" data-k="music"></label>
       <label>효과음 <input type="range" min="0" max="1" step="0.05" data-k="sfx"></label>
-      <div class="qrow"><span>그래픽</span><div class="seg"><button data-q="low">낮음</button><button data-q="medium">중간</button><button data-q="high">높음</button></div></div>
+      <div class="qrow"><span>그래픽</span><div class="seg"><button data-q="auto">자동</button><button data-q="low">낮음</button><button data-q="medium">중간</button><button data-q="high">높음</button></div></div>
       <div class="qrow"><span>전체 화면</span><div class="seg"><button class="fs">켜기/끄기</button></div></div>
-      <div class="keys">${keyLegend()}</div>
+      <div class="qrow"><span>터치 조작</span><div class="seg"><button data-t="auto">자동</button><button data-t="on">켜기</button><button data-t="off">끄기</button></div></div>
+      <div class="keys">${device.touch ? '' : keyLegend()}</div>
       <div class="credits">
         <b>음악</b> Kevin MacLeod (incompetech.com) · Monkeys Spinning Monkeys, Local Forecast - Elevator, Run Amok, Fluffing a Duck, Hillbilly Swing, Hall of the Mountain King · CC BY 4.0<br>
         <b>효과음</b> Freesound.org 사용자들 (CC0), Kenney.nl (CC0) · 자세한 목록은 CREDITS.md
@@ -351,12 +370,18 @@ export class Screens {
       inp.addEventListener('change', () => a.sfx('click'));
     });
     const segs = el.querySelectorAll('[data-q]');
-    const markQ = () => segs.forEach((b) => b.classList.toggle('on', b.dataset.q === r.quality));
+    const markQ = () => segs.forEach((b) => b.classList.toggle('on', r.auto ? b.dataset.q === 'auto' : b.dataset.q === r.quality));
     markQ();
-    segs.forEach((b) => b.addEventListener('click', () => { r.setQuality(b.dataset.q); markQ(); a.sfx('click'); }));
-    el.querySelector('.fs').addEventListener('click', () => {
-      if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
-    });
+    segs.forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.q === 'auto') { r.setAuto(true); r.setQuality(device.touch ? 'low' : 'medium', false); }
+      else r.setQuality(b.dataset.q);
+      markQ(); a.sfx('click');
+    }));
+    el.querySelector('.fs').addEventListener('click', () => toggleFullscreen());
+    const tsegs = el.querySelectorAll('[data-t]');
+    const markT = () => tsegs.forEach((b) => b.classList.toggle('on', b.dataset.t === device.mode));
+    markT();
+    tsegs.forEach((b) => b.addEventListener('click', () => { setTouchMode(b.dataset.t); markT(); a.sfx('click'); el.querySelector('.keys').innerHTML = device.touch ? '' : keyLegend(); }));
     const close = this.btn('닫기', '', () => { el.remove(); onClose && onClose(); });
     el.querySelector('.row').appendChild(close);
     this.root.appendChild(el);

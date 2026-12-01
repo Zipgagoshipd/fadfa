@@ -6,6 +6,8 @@ import { CHARACTERS, MAX_PLAYERS, STAGE_ORDER } from './config.js';
 import { STAGES } from './game/stages/index.js';
 import { BIT } from './engine/input.js';
 import { Bot } from './dev/bot.js';
+import { device } from './engine/device.js';
+import { CHAR_BY_ID } from './config.js';
 
 // 앱 상태: title → lobby → game(results) → ...
 export class App {
@@ -25,6 +27,7 @@ export class App {
     this.paused = false;
     this.stageIdx = 0;
     app.input.onKey((code) => this.onKey(code));
+    if (app.touch) app.touch.onPause = () => { if (this.state === 'game' && !this.pauseEl) this.openPause(); };
   }
 
   // ───────── 화면 전환 ─────────
@@ -77,13 +80,23 @@ export class App {
       onStart: () => this.hostStart(),
       onOnline: () => this.openOnline(),
       onLeave: () => this.toTitle(),
+      onTouchJoin: () => this.touchJoin(),
     });
     this.syncFront();
+  }
+
+  // 휴대폰/태블릿: 이 기기 한 대 = 한 명
+  touchJoin() {
+    if (this.lobby.slots.some((s) => s && s.owner === this.myId && s.device === 'touch')) return;
+    this.a.audio.unlock();
+    if (this.role === 'host') this.hostJoin('host', 'touch');
+    else if (this.client) this.client.send({ t: 'join', device: 'touch' });
   }
 
   lobbyView() {
     const L = this.lobby;
     return {
+      touchJoined: L.slots.some((s) => s && s.owner === this.myId && s.device === 'touch'),
       code: L.code, peers: L.peers, stage: L.stage, opening: this.opening, netError: this.netError,
       slots: L.slots.map((s) => s && { ...s, mine: s.owner === this.myId, remote: s.owner !== this.myId && s.owner !== 'host' ? true : (this.role === 'client' && s.owner === 'host') }),
     };
@@ -388,12 +401,30 @@ export class App {
     this.screens.nav.off();
   }
 
+  // 터치 버튼: 내 캐릭터가 게임 중일 때만
+  updateTouch() {
+    const t = this.a.touch;
+    if (!t) return;
+    const s = this.session;
+    let mine = null;
+    if (s && s.roster) mine = s.roster.find((r) => (this.role === 'host' ? r.local && r.device === 'touch' : this.lobby.slots[r.slot] && this.lobby.slots[r.slot].owner === this.myId && this.lobby.slots[r.slot].device === 'touch'));
+    const show = device.touch && this.state === 'game' && !this.paused && !this.pauseEl && s && s.phase !== 'results' && s.phase !== 'none' && !!mine;
+    t.setVisible(show);
+    document.body.classList.toggle('touch-playing', !!show);
+    if (show) {
+      const v = [...s.view.views.values()].find((x) => x.charId && x.slot === mine.slot);
+      const ch = CHAR_BY_ID[mine.charId];
+      t.setPlayer(mine.charId, ch ? ch.color : '#fff', !!(v && v.st && v.st.carry > 0));
+    }
+  }
+
   // ───────── 매 프레임 ─────────
   update(dt) {
     this.screens.nav.pollPad(dt);
     if (this.state === 'title' || this.state === 'lobby' || this.state === 'join') this.front.update(dt);
     if (this.state === 'lobby') this.lobbyInput(dt);
     if (this.session && !this.paused) this.session.update(dt);
+    this.updateTouch();
     // 클라이언트 입력 전송
     if (this.role === 'client' && this.client && this.session && this.state === 'game') {
       this.inputT -= dt;

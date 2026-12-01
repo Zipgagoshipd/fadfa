@@ -188,9 +188,7 @@ class Flashes {
     this.geo = new THREE.IcosahedronGeometry(1, 2);
   }
   boom(x, y, z, r) {
-    const light = new THREE.PointLight(0xffa040, 60, r * 5, 2);
-    light.position.set(x, y + 1, z);
-    this.scene.add(light);
+    const light = null;
     const mat = new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 1, depthWrite: false });
     const ball = new THREE.Mesh(this.geo, mat);
     ball.position.set(x, y + 0.6, z);
@@ -201,8 +199,7 @@ class Flashes {
     this.list = this.list.filter((o) => {
       o.t += dt;
       const k = o.t / 0.45;
-      if (k >= 1) { this.scene.remove(o.light); this.scene.remove(o.ball); o.ball.material.dispose(); return false; }
-      o.light.intensity = 60 * (1 - k);
+      if (k >= 1) { this.scene.remove(o.ball); o.ball.material.dispose(); return false; }
       o.ball.scale.setScalar(0.3 + o.r * 0.55 * Math.pow(k, 0.4));
       o.ball.material.opacity = 1 - k;
       o.ball.material.color.setHSL(0.1 - k * 0.08, 1, 0.75 - k * 0.4);

@@ -4,6 +4,7 @@ import { Animator } from '../game/anim.js';
 import { CHARACTERS, CHAR_BY_ID } from '../config.js';
 import { grimeTex, signTex, canvas, toTex } from '../engine/canvasTex.js';
 import { damp } from '../util/math.js';
+import { batchStatic } from '../game/batch.js';
 
 // 타이틀/대기실 배경: 밤 편의점 앞. 캐릭터들이 플라스틱 상자 위에 서 있다.
 export class FrontScene {
@@ -107,15 +108,13 @@ export class FrontScene {
     storeLight.position.set(-1, 2.4, -3.6); g.add(storeLight);
     const street = new THREE.SpotLight(0xffc98a, 70, 22, 0.8, 0.5, 1.2);
     street.position.set(3.85, 5.2, 3.6); street.target.position.set(1, 0, 0);
-    street.castShadow = true; street.shadow.mapSize.set(1024, 1024); street.shadow.bias = -0.0005;
+    street.castShadow = false;
     g.add(street, street.target);
     const key = new THREE.DirectionalLight(0xbfd0ff, 0.7);
     key.position.set(-5, 8, 8); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
     const kc = key.shadow.camera; kc.left = -8; kc.right = 8; kc.top = 6; kc.bottom = -4;
     g.add(key);
-    this.rim = new THREE.PointLight(0xff7a5a, 10, 10, 1.5);
-    this.rim.position.set(0, 3, 3);
-    g.add(this.rim);
+
 
     // 슬롯 (상자 받침 + 캐릭터)
     const crateMats = [0x2f9a4a, 0xf0b81d, 0x2a6fd0, 0xe24b3c, 0x8e8e8e].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55 }));
@@ -134,10 +133,12 @@ export class FrontScene {
       }
       g.add(holder);
       const slot = { i, x, top: h, holder, rig: null, anim: null, charId: null, ready: false, root: new THREE.Group(), spin: 0, pop: 0 };
+      slot.root.userData.dynamic = true;
       slot.root.position.set(x, h, 0.05);
       g.add(slot.root);
       this.slots.push(slot);
     }
+    this.batch = batchStatic(this.group);
   }
 
   makeCrate(mat) {
@@ -220,6 +221,6 @@ export class FrontScene {
       s.root.scale.set(1 + k * 0.15, 1 - k * 0.2 + Math.sin(k * 12) * k * 0.1, 1 + k * 0.15);
       s.root.rotation.y = Math.sin(this.time * 0.6 + s.i) * 0.12;
     }
-    this.rim.intensity = 8 + Math.sin(this.time * 2) * 1.5;
+
   }
 }
