@@ -755,7 +755,8 @@ class ParcelLogic {
     }
     this.sim.explode(t, 4.2, 15, {
       onHit: (other, k) => {
-        if (other.model === 'box_fragile' && other.alive && k > 0.3) this.breakBox(other, true);
+        // 폭탄 바람에 깨진 건 박살만 나고 감점은 없음
+        if (other.model === 'box_fragile' && other.alive && k > 0.3) this.breakBox(other, true, true);
       },
     });
     if (inTruck) {
@@ -765,21 +766,27 @@ class ParcelLogic {
     }
   }
 
-  breakBox(e, silentStats) {
+  breakBox(e, silentStats, noPenalty) {
     if (!e.alive) return;
     const t = e.body.translation();
     if (e.parcel && e.parcel.loaded) { this.loaded--; this.money -= e.value; this.loadedValue -= e.value; e.parcel.loaded = false; }
-    this.broken++;
-    this.money -= BREAK_PENALTY;
-    this.pop(t, '-' + formatWon(BREAK_PENALTY), 'bad');
+    if (!noPenalty) {
+      this.broken++;
+      this.money -= BREAK_PENALTY;
+      this.pop(t, '-' + formatWon(BREAK_PENALTY), 'bad');
+    }
     if (!silentStats && e.thrownBy && e.thrownBy.stats) e.thrownBy.stats.broke++;
     this.sim.emit({ t: 'fx', n: 'shatter', p: [t.x, t.y, t.z] });
     this.sim.emit({ t: 'sfx', n: 'shatter', p: [t.x, t.y, t.z] });
     this.sim.despawn(e, 'box');
   }
 
+  // 취급주의는 플레이어가 던진 그 상자가 세게 부딪혔을 때만 깨짐
+  // (트럭에 잘 내려둔 걸 다른 상자가 치거나, 폭탄 바람에 날아간 건 안 깨짐)
   onBreak(e) {
-    if (e.model === 'box_fragile' && this.playing) this.breakBox(e);
+    if (e.model !== 'box_fragile' || !this.playing) return;
+    const by = e.thrownBy;
+    if (by && by.kind === 'player' && e.thrownT < 1.5) this.breakBox(e);
   }
 
   onCollision(a, b) {

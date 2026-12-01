@@ -479,21 +479,37 @@ export class App {
 
   finalPayslip() {
     const s = this.session;
-    const rows = (s.history || []).map((hh, i) => ({ label: `${i + 1}일차 ${STAGES[hh.stage]?.title || ''}`, amount: hh.money }));
-    const gross = rows.reduce((a, r) => a + r.amount, 0);
-    rows.push({ label: '4대보험', amount: -Math.round(Math.max(0, gross) * 0.094) });
-    rows.push({ label: '유니폼 대여료', amount: -15000 });
-    rows.push({ label: '부서진 거 변상', amount: -Math.max(0, Math.round(gross * 0.37)) });
-    rows.push({ label: '사장님 기분', amount: -Math.max(0, Math.round(gross * 0.2)) });
+    const n = Math.max(1, s.roster.length);
+    // 1인당 실제로 지갑에 들어간 돈 그대로 (다시 한 판도 포함)
+    const seen = {};
+    const rows = (s.history || []).map((hh) => {
+      const day = STAGE_ORDER.indexOf(hh.stage) + 1;
+      const again = seen[hh.stage];
+      seen[hh.stage] = true;
+      return { label: `${day}일차 ${STAGES[hh.stage]?.title || ''}${again ? ' (다시)' : ''}`, amount: hh.pay ?? Math.trunc(hh.money / n / 10) * 10 };
+    });
     const net = rows.reduce((a, r) => a + r.amount, 0);
-    const p = { rows, net, note: net > 0 ? `1인당 ${Math.max(0, Math.floor(net / Math.max(1, s.roster.length))).toLocaleString('ko-KR')}원. 삼각김밥 사 먹을 수 있음` : '오히려 돈 내고 일함' };
+    const base = Math.max(0, net);
+    // 사장님이 떼 가려던 돈 (도장 찍혀서 무효)
+    const cuts = [
+      { label: '4대보험', amount: -Math.round(base * 0.094) },
+      { label: '유니폼 대여료', amount: -15000 },
+      { label: '부서진 거 변상', amount: -Math.round(base * 0.37) },
+      { label: '사장님 기분', amount: -Math.round(base * 0.2) },
+    ];
+    const bossDown = (s.history || []).some((hh) => hh.stage === 'boss' && hh.pass);
+    const p = {
+      rows, cuts, net, n,
+      voidText: bossDown ? '사장님\n퇴사로 무효' : '노동청\n신고함',
+      note: net > 0 ? (n > 1 ? `${n}명 다 지갑으로 들어감` : '전부 지갑으로 들어감') : '이번 주는 공쳤음',
+    };
     if (this.host) this.host.broadcast({ t: 'payslip', p });
     this.showPayslip(p);
   }
 
   showPayslip(p) {
     this.screens.payslip(p, { isHost: this.role === 'host', roster: this.session ? this.session.roster : [], onLobby: () => this.backToLobby() });
-    this.a.audio.music('lose');
+    this.a.audio.music(p.net > 0 ? 'win' : 'lose');
   }
 
   backToLobby() {

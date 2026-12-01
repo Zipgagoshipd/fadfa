@@ -86,7 +86,8 @@ body.touch .slot .arr { width: 38px; height: 40px; }
   .hud-intro .card .day, .hud-intro .card .sub { font-size: 15px; }
   .hud-intro .phone { width: 220px; top: 58px; right: 12px; padding: 8px 12px 6px; }
   .hud-intro .phone .msg { font-size: 14px; }
-  .hud-boss { width: 46vw; bottom: auto; top: 76px; }
+  .hud-boss { left: 10px; top: 44px; bottom: auto; width: min(34vw, 260px); transform: translateY(-10px); }
+  .hud-boss.on { transform: none; }
   .hud-boss .nm { font-size: 14px; -webkit-text-stroke-width: 3px; }
   .hud-boss .bar { height: 14px; border-width: 2px; box-shadow: 3px 3px 0 var(--ink); }
   .nametag { font-size: 12px; padding: 1px 6px 0; border-width: 2px; }
@@ -207,3 +208,8 @@ body.touch .slot.mine.filled .shopbtn { font-size: 15px; }
 .touch-ui .tb-grab span small { display: block; font-size: .62em; margin-top: 3px; opacity: .75; }
 .touch-ui.giveable .tb-grab { background: var(--yellow); }
 .touch-ui.giveable .tb-grab span { font-size: calc(var(--bs) * .22); text-align: center; }
+
+/* 좁은 가로 화면: 대기실 위쪽 버튼이 근무표에 가리지 않게 세로로 */
+@media (max-height: 520px) and (max-width: 760px) {
+  .lobby-scr .lob-top { flex-direction: column; align-items: flex-start; gap: 6px; }
+}

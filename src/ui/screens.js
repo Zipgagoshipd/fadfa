@@ -287,7 +287,7 @@ export class Screens {
           <div class="rc-line"></div>
           <div class="rc-row total"><span>합계</span><span class="tot">0</span></div>
           <div class="rc-row small"><span>누적</span><span>${formatWon(res.total)}원</span></div>
-          ${res.payN ? `<div class="rc-row small"><span>엔빵 (${res.payN}명)</span><span>1인당 ${formatWon(res.pay || 0)}</span></div>` : ''}
+          ${res.payN > 1 ? `<div class="rc-row small"><span>엔빵 (${res.payN}명)</span><span>1인당 ${formatWon(res.pay || 0)}</span></div>` : ''}
           <div class="rc-wallets"></div>
           <div class="rc-line dash"></div>
           <div class="rc-hd2">특이사항</div>
@@ -356,8 +356,9 @@ export class Screens {
     const el = h(`<div class="scr payslip-scr">
       <div class="slip paper">
         <div class="hd">급여명세서</div>
-        <div class="who">${roster.map((r) => CHAR_BY_ID[r.charId].name).join(' · ')}</div>
+        <div class="who">${roster.map((r) => CHAR_BY_ID[r.charId].name).join(' · ')}${(info.n || 1) > 1 ? ' · 1인당' : ''}</div>
         <div class="tbl"></div>
+        <div class="cuts"><div class="cut-hd">공제</div><div class="void-stamp"></div></div>
         <div class="sum"><span>실수령액</span><b>0원</b></div>
         <div class="note"></div>
       </div>
@@ -366,10 +367,17 @@ export class Screens {
     this.root.appendChild(el);
     const tbl = el.querySelector('.tbl');
     for (const r of info.rows) tbl.appendChild(h(`<div class="r"><span>${r.label}</span><span class="${r.amount < 0 ? 'neg' : ''}">${formatWon(r.amount)}</span></div>`));
-    setTimeout(() => { countUp(el.querySelector('.sum b'), info.net, '원'); this.app.audio.sfx('register'); }, 600);
-    setTimeout(() => { el.querySelector('.note').textContent = info.note; el.querySelector('.note').classList.add('on'); this.app.audio.sfx('stamp'); }, 2200);
+    const cuts = el.querySelector('.cuts');
+    for (const r of info.cuts || []) cuts.insertBefore(h(`<div class="r cut"><span>${r.label}</span><span>${formatWon(r.amount)}</span></div>`), cuts.querySelector('.void-stamp'));
+    const stamp = el.querySelector('.void-stamp');
+    stamp.innerHTML = (info.voidText || '무효').replace('\n', '<br>');
+    if (!info.cuts || !info.cuts.length) cuts.style.display = 'none';
+    // 공제가 찍혔다가 → 무효 도장 → 실수령액
+    setTimeout(() => { cuts.classList.add('struck'); stamp.classList.add('on'); this.app.audio.sfx('stamp'); this.app.fx.shake(0.2); }, 900);
+    setTimeout(() => { countUp(el.querySelector('.sum b'), info.net, '원'); this.app.audio.sfx('register'); }, 1700);
+    setTimeout(() => { el.querySelector('.note').textContent = info.note; el.querySelector('.note').classList.add('on'); this.app.audio.sfx('coin'); }, 3000);
     const bw = el.querySelector('.res-btns');
-    if (isHost) { const b = this.btn('대기실로', 'big', onLobby); bw.appendChild(b); setTimeout(() => this.nav.set([b], null, true), 2400); } else bw.appendChild(h('<div class="waithost">방장이 고르는 중</div>'));
+    if (isHost) { const b = this.btn('대기실로', 'big', onLobby); bw.appendChild(b); setTimeout(() => this.nav.set([b], null, true), 3200); } else bw.appendChild(h('<div class="waithost">방장이 고르는 중</div>'));
     this.cur = 'payslip';
   }
 

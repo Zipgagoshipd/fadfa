@@ -479,7 +479,7 @@ class StoreLogic {
     this.sim = sim;
     this.n = opts.players;
     this.rand = mulberry32(opts.seed || 3);
-    this.quota = [0, 8, 12, 15, 18, 21][this.n] || 12;
+    this.quota = [0, 11, 12, 15, 18, 21][this.n] || 12; // 혼자는 손님이 몰리지 않아서 목표 조금 높게
     this.timeMax = 150;
     this.time = this.timeMax;
     this.money = 0;

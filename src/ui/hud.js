@@ -32,7 +32,10 @@ export class Hud {
     this.countT = 0;
   }
 
-  show(on) { this.root.classList.toggle('hidden', !on); }
+  show(on) {
+    this.root.classList.toggle('hidden', !on);
+    if (!on) document.body.classList.remove('phase-results');
+  }
 
   setStage(stage, roster) {
     this.show(true);
@@ -73,6 +76,7 @@ export class Hud {
     if (ev.ph === 'end') this.bigText('퇴근', 'end');
     if (ev.ph === 'results') this.root.classList.add('results');
     else this.root.classList.remove('results');
+    document.body.classList.toggle('phase-results', ev.ph === 'results');
   }
 
   countdown() {

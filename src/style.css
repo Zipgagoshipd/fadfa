@@ -144,3 +144,4 @@ body.q-low .css-vignette { display: block; }
 .net-badge.on { transform: translate(-50%, 0); animation: netBlink 1s ease-in-out infinite alternate; }
 @keyframes netBlink { to { background: #b3161b; } }
 .slot.away { opacity: .6; }
+body.phase-results .npc-bubble:not(.boss-bubble) { display: none !important; }

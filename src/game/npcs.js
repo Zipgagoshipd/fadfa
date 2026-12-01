@@ -117,7 +117,11 @@ export function humanoidView(ctx, ev, opts = {}) {
         tmpV.project(cam);
         const vis = bubble.dataset.show === '1' && tmpV.z < 1;
         bubble.style.display = vis ? 'flex' : 'none';
-        if (vis) bubble.style.transform = `translate(${(tmpV.x * 0.5 + 0.5) * window.innerWidth}px, ${(-tmpV.y * 0.5 + 0.5) * window.innerHeight}px) translate(-50%, -100%)`;
+        if (vis) {
+          const w = window.innerWidth, h = window.innerHeight;
+          const bx = clamp((tmpV.x * 0.5 + 0.5) * w, 70, w - 70), by = clamp((-tmpV.y * 0.5 + 0.5) * h, 56, h - 6);
+          bubble.style.transform = `translate(${bx}px, ${by}px) translate(-50%, -100%)`;
+        }
       }
     },
     dispose() { ctx.scene.remove(root); if (bubble) bubble.remove(); },

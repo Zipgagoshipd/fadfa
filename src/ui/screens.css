@@ -165,7 +165,7 @@ kbd { display: inline-block; font-family: var(--mono); font-size: 12px; font-wei
 .slot .wallet, .slot .shopbtn { display: none; }
 .slot.filled .wallet { display: block; position: absolute; right: -3px; top: -14px; font-family: var(--mono); font-weight: 700; font-size: 13px; background: #fff; color: var(--ink); border: 2px solid var(--ink); padding: 1px 7px 0; box-shadow: 2px 2px 0 var(--ink); }
 .slot.filled .wallet b { font-size: 14px; }
-.slot.ready .wallet { right: 52px; }
+.slot.ready .wallet { display: none !important; }
 .slot.mine.filled .shopbtn { display: inline-flex; align-items: center; gap: 5px; position: absolute; left: 50%; bottom: -16px; transform: translateX(-50%); font-family: var(--display); font-size: 16px; color: var(--ink); background: #7fe0c8; border: 2.5px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); padding: 3px 12px 1px; cursor: pointer; white-space: nowrap; }
 .slot.mine.filled .shopbtn:hover { background: var(--yellow); }
 .slot.mine.filled .shopbtn:active { transform: translate(calc(-50% + 2px), 2px); box-shadow: 1px 1px 0 var(--ink); }
@@ -226,3 +226,25 @@ kbd { display: inline-block; font-family: var(--mono); font-size: 12px; font-wei
 .rc-row.wal i { font-style: normal; opacity: 1; margin-left: 4px; }
 .rc-row.wal i.pos { color: #1d8a4a; }
 .rc-row.wal i.neg { color: #d22; }
+.slip .cuts { position: relative; margin-top: 10px; padding-top: 6px; border-top: 2px dashed rgba(0,0,0,.35); }
+.slip .cuts .cut-hd { font-size: 12px; opacity: .55; margin-bottom: 2px; }
+.slip .cuts .r { display: flex; justify-content: space-between; padding: 4px 0; color: #c22; font-size: 14px; transition: color .3s, opacity .3s; }
+.slip .cuts.struck .r { color: #888; opacity: .7; text-decoration: line-through; text-decoration-thickness: 2px; }
+.slip .void-stamp { position: absolute; right: 6px; top: 50%; font-family: var(--display); font-size: 22px; line-height: 1.05; color: var(--red); border: 4px solid var(--red); border-radius: 8px; padding: 6px 10px 3px; background: rgba(255,255,255,.75); text-align: center; transform: translateY(-50%) rotate(-12deg) scale(2.2); opacity: 0; transition: transform .2s cubic-bezier(.3,1.6,.5,1), opacity .12s; }
+.slip .void-stamp.on { transform: translateY(-50%) rotate(-12deg) scale(1); opacity: .95; }
+@media (max-height: 520px) {
+  /* 낮은 화면: 명세서와 버튼을 옆으로 나란히 */
+  .payslip-scr { grid-auto-flow: column; gap: 18px; }
+  .slip { width: min(400px, 62vw); max-height: 94vh; padding: 8px 16px 10px; overflow: hidden; }
+  .slip .hd { font-size: 20px; letter-spacing: 3px; }
+  .slip .who { margin: 0 0 4px; font-size: 11px; }
+  .slip .tbl .r { padding: 1px 0; font-size: 12px; }
+  .slip .cuts { margin-top: 4px; padding-top: 3px; }
+  .slip .cuts .cut-hd { display: none; }
+  .slip .cuts .r { padding: 0; font-size: 11px; }
+  .slip .void-stamp { font-size: 14px; border-width: 3px; padding: 3px 7px 1px; }
+  .slip .sum { margin-top: 6px; font-size: 14px; }
+  .slip .sum b { font-size: 22px; }
+  .slip .note { font-size: 16px; margin-top: 4px; }
+  .payslip-scr .res-btns { margin-top: 0; }
+}

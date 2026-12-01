@@ -156,7 +156,7 @@ export class Session {
     res.awards = computeAwards(players, res);
     this.totalMoney += res.money;
     res.total = this.totalMoney;
-    this.history.push({ stage: res.stage, money: res.money, pass: res.pass });
+    this.history.push({ stage: res.stage, money: res.money, pass: res.pass, pay: res.pay });
     res.history = this.history;
     this.setPhase('results');
     // 결과 화면 동안 춤

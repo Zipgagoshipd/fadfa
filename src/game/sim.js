@@ -411,11 +411,12 @@ export class Sim {
       p.stats.carriedTime += dt;
       if (presses.jump || presses.grab || presses.throw) {
         p.struggle += 1; p.struggleT = 0.25;
-        if (p.struggle >= 9 && p.carriedBy) {
-          const c = p.carriedBy;
-          this.releaseHeld(c, 'escape');
-          this.emit({ t: 'voice', id: p.id, v: 'oof' });
-        }
+      }
+      // 버둥거리면 빠져나옴. 안 버둥거려도 6초 지나면 내려줌 (계속 들고 다니는 장난 방지)
+      if ((p.struggle >= 8 || p.stateT > 6) && p.carriedBy) {
+        const c = p.carriedBy;
+        this.releaseHeld(c, 'escape');
+        this.emit({ t: 'voice', id: p.id, v: 'oof' });
       }
       return;
     }
@@ -594,7 +595,8 @@ export class Sim {
   tryGrab(p) {
     const t = p.body.translation();
     const f = this.facing(p);
-    let best = null, bestScore = 1e9;
+    // 물건과 동료를 따로 고름: 손 닿는 물건이 있으면 물건 먼저
+    let best = null, bestScore = 1e9, mate = null, mateScore = 1e9, mateDist = 9, mateDot = 0, objDist = 9;
     for (const e of this.entities.values()) {
       if (!this.grabbable(p, e)) continue;
       const et = e.body.translation();
@@ -605,9 +607,13 @@ export class Sim {
       if (dist > GRAB_RANGE) continue;
       const dot = (dx * f.x + dz * f.z) / (Math.hypot(dx, dz) || 1);
       if (dot < -0.35 && dist > 0.35) continue;
-      const score = dist - dot * 0.6 + (e.kind === 'player' ? 0.35 : 0);
-      if (score < bestScore) { bestScore = score; best = e; }
+      const score = dist - dot * 0.6;
+      if (e.kind === 'player') {
+        if (score < mateScore) { mateScore = score; mate = e; mateDist = dist; mateDot = dot; }
+      } else if (score < bestScore) { bestScore = score; best = e; objDist = dist; }
     }
+    // 동료는 물건이 없거나, 동료가 확실히 더 가깝고 바로 앞에 있을 때만
+    if (mate && (!best || (mateDot > 0.7 && mateDist < objDist - 0.45))) best = mate;
     p.grabSeq++;
     // 진열대/냉동고 바로 앞이면 지나가는 손님이나 동료보다 물건 꺼내기가 먼저
     if (best && best.kind !== 'prop' && this.stage && this.stage.preferEmpty && this.stage.preferEmpty(p)) best = null;

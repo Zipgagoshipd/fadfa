@@ -167,23 +167,37 @@ class Rooster extends NpcEnt {
     if (this.stun > 0) {
       this.stun -= dt; this.grabbable = true; this.knocked = true; this.d[0] = 0;
       if (this.stunBy && this.stun < 4.1) this.stunBy = null;
-      const v = this.body.linvel();
-      this.body.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true);
+      // 바닥에서만 미끄러짐 줄이기 (던져서 날아가는 중엔 그대로)
+      if (t.y < 1.05) {
+        const v = this.body.linvel();
+        this.body.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true);
+      }
       if (this.stun <= 0) { this.grabbable = false; this.knocked = false; this.cool = 1.2; }
       return;
     }
     this.knocked = false;
     this.grabbable = false;
     if (inPen(t)) { this.walkTo(0, -6, 0.8, dt, 0.5); this.d[0] = 1; return; }
-    // 가장 가까운 플레이어 추격
+    // 가장 가까운 플레이어 추격 (닭 들고 가는 사람은 봐줌)
     let near = null, nd = 1e9;
     for (const p of this.sim.players) {
-      if (p.state !== 'normal' || p.frozen) continue;
+      if (p.state !== 'normal' || p.frozen || (p.holding && p.holding.kind === 'npc') || p.grace > 0) continue;
       const pt = p.body.translation();
       const d = Math.hypot(pt.x - t.x, pt.z - t.z);
       if (d < nd) { nd = d; near = p; }
     }
     this.cool -= dt;
+    // 한 대 치고 나면 한동안 으스대며 딴 데 돌아다님 (혼자일 때 더 오래)
+    if (this.strutT > 0 && this.windT <= 0) {
+      this.strutT -= dt;
+      if (!this.strutTo || Math.hypot(this.strutTo.x - t.x, this.strutTo.z - t.z) < 0.8) {
+        const a = Math.random() * Math.PI * 2;
+        this.strutTo = { x: clamp(t.x + Math.cos(a) * 5, ARENA.minX + 2, ARENA.maxX - 2), z: clamp(t.z + Math.sin(a) * 5, PEN.z1 + 2, ARENA.maxZ - 2) };
+      }
+      this.walkTo(this.strutTo.x, this.strutTo.z, 2.2, dt, 0.5);
+      this.d[0] = 1;
+      return;
+    }
     // 공격 전에 날개 퍼덕이며 멈춤 (이때 몸날리면 됨)
     if (this.windT > 0) {
       this.windT -= dt;
@@ -191,10 +205,14 @@ class Rooster extends NpcEnt {
       const v = this.body.linvel();
       this.body.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z * 0.8 }, true);
       if (this.windT <= 0) {
-        this.cool = 1.8;
+        const n = this.logic.n;
+        this.cool = n <= 1 ? 4 : n === 2 ? 2.6 : 1.8;
         if (near && nd < 1.7) {
           const pt = near.body.translation();
-          this.sim.knock(near, { x: pt.x - t.x, z: pt.z - t.z }, 8, 5, { by: this });
+          if (this.sim.knock(near, { x: pt.x - t.x, z: pt.z - t.z }, 8, 5, { by: this })) {
+            this.strutT = n <= 1 ? 4.5 : n === 2 ? 3 : 2;
+            this.strutTo = null;
+          }
           this.sim.emit({ t: 'sfx', n: 'bonk', p: [pt.x, pt.y, pt.z] });
         }
         const f = near ? near.body.translation() : t;
@@ -202,6 +220,12 @@ class Rooster extends NpcEnt {
         this.body.setLinvel({ x: dx / l * 7, y: 2.5, z: dz / l * 7 }, true);
       }
       return;
+    }
+    if (!near) {
+      // 노릴 사람 없으면 어슬렁
+      if (!this.strutTo || Math.hypot(this.strutTo.x - t.x, this.strutTo.z - t.z) < 0.8) this.strutTo = { x: clamp(t.x + (Math.random() - 0.5) * 8, ARENA.minX + 2, ARENA.maxX - 2), z: clamp(t.z + (Math.random() - 0.5) * 8, PEN.z1 + 2, ARENA.maxZ - 2) };
+      this.walkTo(this.strutTo.x, this.strutTo.z, 1.6, dt, 0.5);
+      this.d[0] = 1;
     }
     if (near) {
       const pt = near.body.translation();
@@ -226,10 +250,12 @@ class Sheep extends NpcEnt {
     this.impactSound = 'soft';
   }
   onPicked(p) { p.speedMul = 0.6; this.carrier = p; this.sim.emit({ t: 'voice', id: this.id, v: 'baa' }); this.sim.emit({ t: 'sfx', n: 'baa', p: [this.cur.x, this.cur.y, this.cur.z] }); }
-  onReleased(p) { if (p) p.speedMul = 1; this.carrier = null; }
+  // 던져지면 착지할 때까지 걷기 멈춤 (안 그러면 공중에서 멈춰서 닭장에 못 들어감)
+  onReleased(p) { if (p) p.speedMul = 1; this.carrier = null; this.stun = 1.2; }
   preStep(dt) {
     super.preStep(dt);
     if (!this.body || this.heldBy) return;
+    if (this.stun > 0) { this.stun -= dt; this.d[0] = 0; return; }
     this.t -= dt;
     const t = this.body.translation();
     if (this.t <= 0) {
@@ -372,7 +398,8 @@ class FarmLogic {
     this.time = this.timeMax;
     this.money = 0;
     this.playing = false;
-    this.escT = 22;
+    this.escBase = [0, 34, 22, 17, 15, 15][this.n] || 15;
+    this.escT = this.escBase + 7;
     this.chickens = [];
     for (let i = 0; i < this.total; i++) {
       const x = -9 + this.rand() * 18, z = -2.5 + this.rand() * 8.5;
@@ -381,7 +408,7 @@ class FarmLogic {
       this.chickens.push(c);
     }
     this.sheep = sim.add(new Sheep(sim, this, { x: 8, y: 0.8, z: 4.5 }));
-    this.roosterT = 35;
+    this.roosterT = this.n <= 1 ? 55 : 35;
     this.rooster = null;
     for (const [m, x, z] of [['haybale', -6, 1.8], ['haybale', -5.2, 2.3], ['haybale', -5.6, 1.8], ['pail', 4, -2], ['bucket', 5.5, 5.8]]) sim.spawnProp(m, { x, y: 0.5, z }, { yaw: this.rand() * 6 });
     this.sheepIn = false;
@@ -413,7 +440,7 @@ class FarmLogic {
     if (!this.playing) return;
     this.escT -= dt;
     if (this.escT <= 0) {
-      this.escT = (this.roosterIn ? 36 : 15) + this.rand() * 7;
+      this.escT = this.escBase * (this.roosterIn ? 2.2 : 1) + this.rand() * 7;
       const inside = this.chickens.filter((c) => c.alive && !c.heldBy && inPen(c.body.translation()));
       if (inside.length) inside[(this.rand() * inside.length) | 0].escape();
     }
@@ -513,7 +540,7 @@ export const farm = {
   boss: '닭들이 다 탈출했어요 ㅠㅠ\n그리고 양계장인데 양이 없다고\n민원 들어옴. 양도 넣어주세요',
   music: 'farm',
   stepSfx: 'step_grass',
-  camera: { bounds: { minX: -5, maxX: 5, minZ: -2.5, maxZ: 2.5, centerX: 0, centerZ: 0, pull: 0.3 }, minDist: 17, maxDist: 25, pitch: 0.92 },
+  camera: { bounds: { minX: -5, maxX: 5, minZ: -3.4, maxZ: 1.8, centerX: 0, centerZ: -1.8, pull: 0.35 }, minDist: 17, maxDist: 25, pitch: 0.92 },
   buildStatic,
   createView: (ctx, refs) => new FarmView(ctx, refs),
   createLogic: (sim, opts) => new FarmLogic(sim, opts),
