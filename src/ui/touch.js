@@ -1,5 +1,6 @@
 import { BIT } from '../engine/input.js';
 import { device } from '../engine/device.js';
+import { prankIcon } from '../game/items.js';
 
 const HONK_LABEL = { chichi: '뿌우', jeong: '꽥', jw: '삐-', pig: '꿀꿀', yang: '메에' };
 
@@ -7,7 +8,7 @@ const HONK_LABEL = { chichi: '뿌우', jeong: '꽥', jw: '삐-', pig: '꿀꿀', 
 export class TouchControls {
   constructor(app) {
     this.app = app;
-    this.state = { mx: 0, my: 0, held: 0 };
+    this.state = { mx: 0, my: 0, held: 0, tapped: 0 };
     this.visible = false;
     this.joyId = null;
     this.origin = { x: 0, y: 0 };
@@ -27,6 +28,7 @@ export class TouchControls {
         <button class="tb tb-grab" data-b="grab"><span>잡기</span></button>
         <button class="tb tb-throw" data-b="throw"><span>몸날리기</span></button>
         <button class="tb tb-honk" data-b="honk"><span>소리</span></button>
+        <button class="tb tb-item" data-b="item"><img alt=""><b class="n"></b></button>
       </div>
       <button class="tpause" aria-label="메뉴"><i></i><i></i></button>`;
     document.getElementById('app').appendChild(root);
@@ -36,9 +38,15 @@ export class TouchControls {
     this.knob = root.querySelector('.joy-knob');
     this.btns = [...root.querySelectorAll('.tb')];
     this.throwLabel = root.querySelector('.tb-throw span');
+    this.grabLabel = root.querySelector('.tb-grab span');
+    this.labels.give = null;
     this.honkBtn = root.querySelector('.tb-honk');
     this.honkLabel = root.querySelector('.tb-honk span');
     this.pauseBtn = root.querySelector('.tpause');
+    this.itemBtn = root.querySelector('.tb-item');
+    this.itemImg = this.itemBtn.querySelector('img');
+    this.itemN = this.itemBtn.querySelector('.n');
+    this.labels.item = null;
 
     // 조이스틱: 왼쪽 영역 아무 데나 누르면 그 자리에 생김
     const z = this.zone;
@@ -70,6 +78,7 @@ export class TouchControls {
         e.preventDefault();
         try { b.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
         this.btnPointers.set(e.pointerId, bit);
+        this.state.tapped |= bit;
         b.classList.add('on');
         this.recalc();
         if (navigator.vibrate) navigator.vibrate(8);
@@ -141,7 +150,23 @@ export class TouchControls {
   }
 
   // 들고 있는지, 어떤 캐릭터인지에 따라 버튼 글자 바꿈
-  setPlayer(charId, color, holding) {
+  setPlayer(charId, color, holding, item, giveable) {
+    const gv = holding ? (giveable ? 'give' : 'drop') : 'grab';
+    if (gv !== this.labels.give) {
+      this.labels.give = gv;
+      this.grabLabel.innerHTML = gv === 'give' ? '건네기<small>꾹</small>' : gv === 'drop' ? '놓기' : '잡기';
+      this.root.classList.toggle('giveable', gv === 'give');
+    }
+    const key = item ? item.id + ':' + item.n : '';
+    if (key !== this.labels.item) {
+      this.labels.item = key;
+      this.root.classList.toggle('has-item', !!item);
+      if (item) {
+        const src = prankIcon(item.id);
+        if (this.itemImg.getAttribute('src') !== src) this.itemImg.src = src;
+        this.itemN.textContent = item.n;
+      }
+    }
     if (charId !== this.labels.char) {
       this.labels.char = charId;
       this.honkLabel.textContent = HONK_LABEL[charId] || '소리';

@@ -2,6 +2,9 @@ import { CHARACTERS, CHAR_BY_ID } from '../config.js';
 import { DEVICE_LABEL } from '../engine/input.js';
 import { formatWon } from '../util/math.js';
 import { device, canFullscreen, toggleFullscreen, setTouchMode } from '../engine/device.js';
+import { Shop } from './shop.js';
+
+const SHOP_KEY = { kbA: 'R', kbB: "'", pad0: 'RB', pad1: 'RB', pad2: 'RB', pad3: 'RB' };
 
 const STAMP = {
   great: ['great', '정직원\n제안'],
@@ -70,9 +73,25 @@ export class Screens {
   }
 
   clear() {
+    if (this.activeShop) this.activeShop.close();
     this.root.innerHTML = '';
     this.nav.off();
     this.cur = null;
+  }
+
+  // ───────── 상점 ─────────
+  shop(opts) {
+    if (this.lobbyEl) this.lobbyEl.classList.add('shopping');
+    const sh = new Shop(this.root, this.app, {
+      ...opts,
+      onClose: () => {
+        this.activeShop = null;
+        if (this.lobbyEl) this.lobbyEl.classList.remove('shopping');
+        opts.onClose();
+      },
+    });
+    this.activeShop = sh;
+    return sh;
   }
 
   btn(label, cls, onClick) {
@@ -172,6 +191,8 @@ export class Screens {
         <div class="pick"><button class="arr l">‹</button><b class="nm"></b><button class="arr r">›</button></div>
         <div class="dev"></div>
         <button class="readybtn">준비</button>
+        <div class="wallet"><b class="mn">0</b>원</div>
+        <button class="shopbtn">상점<kbd class="k"></kbd></button>
         <div class="stampmark">출근</div>
         <div class="empty">빈자리<small>${device.touch ? '' : '점프나 잡기 버튼'}</small></div>
       </div>`);
@@ -179,6 +200,7 @@ export class Screens {
       c.querySelector('.arr.l').addEventListener('click', () => opts.onPick(i, -1));
       c.querySelector('.arr.r').addEventListener('click', () => opts.onPick(i, 1));
       c.querySelector('.nm').addEventListener('click', () => opts.onReady(i));
+      c.querySelector('.shopbtn').addEventListener('click', () => { this.app.audio.unlock(); opts.onShop && opts.onShop(i); });
       slots.appendChild(c);
     }
     // 키 안내 (터치 기기는 생략)
@@ -229,8 +251,13 @@ export class Screens {
         const ch = CHAR_BY_ID[s.charId];
         c.style.setProperty('--c', ch.color);
         c.querySelector('.nm').textContent = ch.name;
-        c.querySelector('.dev').textContent = s.remote ? (s.peerName || '온라인') : (DEVICE_LABEL[s.device] || '');
+        c.querySelector('.dev').textContent = s.away ? '연결 끊김…' : s.remote ? (s.peerName || '온라인') : (DEVICE_LABEL[s.device] || '');
+        c.classList.toggle('away', !!s.away);
         c.querySelector('.who').textContent = `${i + 1}P`;
+        c.querySelector('.mn').textContent = formatWon(s.money || 0);
+        const k = c.querySelector('.shopbtn .k');
+        k.textContent = s.mine && !device.touch ? (SHOP_KEY[s.device] || '') : '';
+        k.style.display = k.textContent ? '' : 'none';
       }
     });
     el.querySelector('.touch-join').style.display = device.touch && !state.touchJoined && joined < 5 ? '' : 'none';
@@ -260,6 +287,8 @@ export class Screens {
           <div class="rc-line"></div>
           <div class="rc-row total"><span>합계</span><span class="tot">0</span></div>
           <div class="rc-row small"><span>누적</span><span>${formatWon(res.total)}원</span></div>
+          ${res.payN ? `<div class="rc-row small"><span>엔빵 (${res.payN}명)</span><span>1인당 ${formatWon(res.pay || 0)}</span></div>` : ''}
+          <div class="rc-wallets"></div>
           <div class="rc-line dash"></div>
           <div class="rc-hd2">특이사항</div>
           <div class="rc-awards"></div>
@@ -286,6 +315,16 @@ export class Screens {
     });
     setTimeout(() => { countUp(tot, res.money); audio.sfx('register'); }, t);
     t += 700;
+    const wl = el.querySelector('.rc-wallets');
+    (res.mine || []).forEach((m) => {
+      setTimeout(() => {
+        const ch = CHAR_BY_ID[m.charId];
+        const d = m.delta ? ` <i class="${m.delta < 0 ? 'neg' : 'pos'}">${m.delta > 0 ? '+' : ''}${formatWon(m.delta)}</i>` : '';
+        wl.appendChild(h(`<div class="rc-row wal"><span><b style="color:${ch.color}">${ch.name}</b> 지갑</span><span>${formatWon(m.money)}원${d}</span></div>`));
+        audio.sfx(m.delta < 0 ? 'error' : 'coin', { vol: 0.7 });
+      }, t);
+      t += 260;
+    });
     (res.awards || []).forEach((a) => {
       setTimeout(() => {
         const r = roster.find((x) => x.slot === a.slot);
@@ -411,8 +450,8 @@ function countUp(el, target, suffix = '') {
 export function keyLegend() {
   const k = (s) => `<kbd>${s}</kbd>`;
   return `<div class="legend">
-    <div class="lg"><b>키보드 왼쪽</b>${k('W')}${k('A')}${k('S')}${k('D')} 이동 · ${k('Space')} 점프 · ${k('E')}/${k('J')} 잡기 · ${k('Shift')}/${k('K')} 던지기·몸날리기 · ${k('Q')}/${k('L')} 소리</div>
-    <div class="lg"><b>키보드 오른쪽</b>${k('←↑↓→')} 이동 · ${k('/')} 점프 · ${k('.')} 잡기 · ${k(',')} 던지기 · ${k(';')} 소리</div>
-    <div class="lg"><b>패드</b>스틱 이동 · ${k('A')} 점프 · ${k('X')} 잡기 · ${k('B')} 던지기 · ${k('Y')} 소리</div>
+    <div class="lg"><b>키보드 왼쪽</b>${k('W')}${k('A')}${k('S')}${k('D')} 이동 · ${k('Space')} 점프 · ${k('E')}/${k('J')} 잡기 · ${k('Shift')}/${k('K')} 던지기·몸날리기 · ${k('Q')}/${k('L')} 소리 · ${k('R')}/${k('I')} 장난감</div>
+    <div class="lg"><b>키보드 오른쪽</b>${k('←↑↓→')} 이동 · ${k('/')} 점프 · ${k('.')} 잡기 · ${k(',')} 던지기 · ${k(';')} 소리 · ${k("'")} 장난감</div>
+    <div class="lg"><b>패드</b>스틱 이동 · ${k('A')} 점프 · ${k('X')} 잡기 · ${k('B')} 던지기 · ${k('Y')} 소리 · ${k('RB')} 장난감</div>
   </div>`;
 }

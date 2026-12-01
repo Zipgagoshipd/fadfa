@@ -70,7 +70,17 @@
     "v_yelp": [{ "src": "fs/gasp__2.mp3" }, { "src": "fs/gasp__1.mp3", "dur": 0.7 }],
     "v_laugh": [{ "src": "fs/laugh__1.mp3", "dur": 1.6 }],
     "jingle_win": [{ "src": "fs2/win__1.mp3" }],
-    "jingle_lose": [{ "src": "fs/sadtrombone__0.mp3" }]
+    "jingle_lose": [{ "src": "fs/sadtrombone__0.mp3" }],
+    "fart": [{ "src": "fs3/fart2__0.mp3", "dur": 1.2 }, { "src": "fs3/fart2__2.mp3", "dur": 1.35 }, { "src": "fs3/fart__0.mp3" }],
+    "squeak": [{ "src": "fs3/squeak__0.mp3" }, { "src": "fs3/squeak__2.mp3", "dur": 0.6 }],
+    "splash": [{ "src": "fs4/splash__2.mp3", "dur": 1.1 }, { "src": "fs4/splash__0.mp3", "dur": 1.3 }],
+    "gulp": [{ "src": "fs3/gulp__1.mp3" }, { "src": "fs3/gulp__0.mp3" }],
+    "canopen": [{ "src": "fs3/canopen__0.mp3" }],
+    "buy": [{ "src": "fs3/cashbuy__0.mp3" }],
+    "airhorn": [{ "src": "fs4/airhorn__0.mp3", "dur": 1.3 }],
+    "slip": [{ "src": "fs3/slip__0.mp3" }],
+    "peel": [{ "src": "fs4/peel__0.mp3" }],
+    "equip": [{ "src": "kenney/x_rpg-audio/Audio/cloth3.ogg" }, { "src": "kenney/x_rpg-audio/Audio/cloth4.ogg" }, { "src": "kenney/x_rpg-audio/Audio/clothBelt.ogg" }]
   },
   "music": {
     "title": { "src": "music/Monkeys_Spinning_Monkeys.mp3" },

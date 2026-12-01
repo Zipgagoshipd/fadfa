@@ -5,6 +5,7 @@ import { CHARACTERS, CHAR_BY_ID } from '../config.js';
 import { grimeTex, signTex, canvas, toTex } from '../engine/canvasTex.js';
 import { damp } from '../util/math.js';
 import { batchStatic } from '../game/batch.js';
+import { Outfit } from '../game/cosmetics.js';
 
 // 타이틀/대기실 배경: 밤 편의점 앞. 캐릭터들이 플라스틱 상자 위에 서 있다.
 export class FrontScene {
@@ -165,26 +166,54 @@ export class FrontScene {
 
   setMode(m) {
     this.mode = m;
+    this.focusSlot = -1;
     if (m === 'title') {
-      CHARACTERS.forEach((c, i) => this.setSlot(i, c.id, false));
+      CHARACTERS.forEach((c, i) => this.setSlot(i, c.id, false, null));
       this.camT.pos.set(2.6, 2.3, 8.4); this.camT.look.set(-0.4, 1.45, 0);
-    } else {
-      this.camT.pos.set(0, 2.5, 8.6); this.camT.look.set(0, 1.25, 0);
-    }
+    } else this.unfocus();
   }
 
-  setSlot(i, charId, ready) {
+  // 상점 열면 그 캐릭터 가까이 (화면 왼쪽에 오게)
+  focus(i) {
+    const s = this.slots[i];
+    if (!s) return;
+    this.focusSlot = i;
+    const narrow = innerWidth / innerHeight < 1.5;
+    const dx = narrow ? 0.95 : 0.8;
+    this.camT.pos.set(s.x + dx, s.top + 1.75, 3.1);
+    this.camT.look.set(s.x + dx * 0.78, s.top + 1.22, 0);
+  }
+  unfocus() {
+    this.focusSlot = -1;
+    if (this.mode === 'title') return;
+    this.camT.pos.set(0, 2.5, 8.6); this.camT.look.set(0, 1.25, 0);
+  }
+  // 상점에서 등에 메는 걸 보면 뒤돌기
+  setTurn(i, yaw) { const s = this.slots[i]; if (s) s.turn = yaw; }
+
+  setSlot(i, charId, ready, cos) {
     const s = this.slots[i];
     if (s.charId !== charId) {
-      if (s.rig) { s.root.remove(s.rig.model); s.rig = null; }
+      if (s.rig) { if (s.outfit) s.outfit.dispose(); s.outfit = null; s.root.remove(s.rig.model); s.rig = null; }
       s.charId = charId;
+      s.cosKey = null;
       if (charId) {
         s.rig = this.app.assets.makeCharacter(charId);
         s.anim = new Animator(CHAR_BY_ID[charId].style, i * 2.3 + 1);
+        s.outfit = new Outfit(s.rig, charId);
         s.root.add(s.rig.model);
         s.rig.model.rotation.y = 0;
         s.pop = 1;
         if (this.visible && this.mode !== 'title') this.app.fx.puff(s.x, s.top + 0.9, 0.2, 10, [1, 1, 1], 0.6);
+      }
+    }
+    if (s.outfit && cos !== undefined) {
+      const key = JSON.stringify(cos || {});
+      if (key !== s.cosKey) {
+        const first = s.cosKey !== null;
+        s.cosKey = key;
+        s.outfit.set(cos || {});
+        if (first && this.visible) s.pop = Math.max(s.pop, 0.5);
       }
     }
     s.ready = ready;
@@ -216,10 +245,13 @@ export class FrontScene {
       const pose = s.anim.update(dt, st);
       s.rig.apply(pose, s.anim.gripL, s.anim.gripR, s.anim.pointR);
       s.rig.setBob(s.anim.bob);
+      if (s.outfit) s.outfit.update(dt, 0, false);
       s.pop = Math.max(0, s.pop - dt * 3);
       const k = s.pop;
       s.root.scale.set(1 + k * 0.15, 1 - k * 0.2 + Math.sin(k * 12) * k * 0.1, 1 + k * 0.15);
-      s.root.rotation.y = Math.sin(this.time * 0.6 + s.i) * 0.12;
+      const want = this.focusSlot === s.i ? (s.turn || 0) + Math.sin(this.time * 0.8) * 0.15 : Math.sin(this.time * 0.6 + s.i) * 0.12;
+      s.yaw = damp(s.yaw || 0, want, 5, dt);
+      s.root.rotation.y = s.yaw;
     }
 
   }

@@ -66,7 +66,9 @@ async function boot() {
     const roster = [];
     for (let i = 0; i < n; i++) {
       const bot = i > 0 || q.get('bots');
-      roster.push({ slot: i, charId: CHARACTERS[i].id, name: CHARACTERS[i].name, local: !bot, device: device.touch ? 'touch' : 'kbA', bot: bot ? new Bot(i + 1) : null });
+      const kit = q.get('kit') ? { kind: q.get('kit').split(',')[i % q.get('kit').split(',').length], n: 5 } : null;
+      const cos = q.get('cos') ? Object.fromEntries(q.get('cos').split(',').map((x) => x.split(':'))) : null;
+      roster.push({ slot: i, charId: CHARACTERS[i].id, name: CHARACTERS[i].name, local: !bot, device: device.touch ? 'touch' : 'kbA', bot: bot ? new Bot(i + 1) : null, kit, cos });
     }
     ctl.state = 'game';
     ctl.session = new Session(app, 'host', null);

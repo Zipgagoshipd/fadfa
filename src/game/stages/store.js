@@ -157,6 +157,10 @@ const DISP = [
   { item: 'ice', x: -5.6, z: 3.3, w: 2.2, face: -1 },
 ];
 const STORAGE = { x: -8.8, z: -4.2 };
+// 꺼낼 수 있는 진열대 범위 (실제 선반/냉동고 상자)
+const DISP_BOX = DISP.map((d) => (d.item === 'ice' ? { x0: -6.8, x1: -4.4, z0: 3.45, z1: 4.55 }
+  : d.z < -5 ? { x0: d.x - d.w / 2, x1: d.x + d.w / 2, z0: -6.8, z1: -5.9 }
+    : { x0: d.x - d.w / 2, x1: d.x + d.w / 2, z0: -2.05, z1: -0.95 }));
 const WET = { x0: -6, x1: 3.6, z0: -5.2, z1: -3.0 };
 
 function buildStatic(b) {
@@ -334,11 +338,31 @@ class Customer extends NpcEnt {
     this.spot = -1;
     this.t = 0;
   }
-  onPicked() { this.st = 'held'; this.logic.leaveQueue(this); this.sim.emit({ t: 'voice', id: this.id, v: 'yelp' }); }
+  onPicked() {
+    this.prevSt = this.st === 'held' ? this.prevSt : this.st;
+    this.st = 'held';
+    this.logic.leaveQueue(this);
+    this.sim.emit({ t: 'voice', id: this.id, v: 'yelp' });
+  }
   onReleased(p, mode) {
-    this.st = 'thrown'; this.t = 0;
+    const leaving = this.done || this.prevSt === 'leaveHappy' || this.prevSt === 'leaveAngry' || this.prevSt === 'thrown';
+    this.t = 0;
+    if (leaving) {
+      // 나가던 손님: 내려놔도 던져도 계속 나감 (문밖으로 던지면 바로 퇴장)
+      this.st = mode === 'throw' ? 'thrown' : (this.prevSt === 'leaveHappy' ? 'leaveHappy' : 'leaveAngry');
+      if (this.st === 'leaveHappy') this.t = 2;
+      return;
+    }
+    this.st = 'thrown';
     if (mode === 'throw') this.logic.customerThrown(this);
     else this.logic.customerThrown(this, true);
+  }
+  // 나가는 중엔 다른 손님이랑 안 부딪힘 (문 앞 정체 방지)
+  setLeaving(on) {
+    if (this.leavingGroups === on) return;
+    this.leavingGroups = on;
+    this.baseGroups = on ? groups(G.NPC, G.STATIC | G.PLAYER | G.PROP) : GROUPS.npc;
+    if (!this.heldBy) this.collider.setCollisionGroups(this.baseGroups);
   }
   preStep(dt) {
     super.preStep(dt);
@@ -361,16 +385,33 @@ class Customer extends NpcEnt {
       if (this.pat <= 0) { L.customerAngry(this); }
     } else if (this.st === 'thrown') {
       d[0] = 5; d[3] = 0;
+      this.done = true;
       const v = this.body.linvel();
-      if (this.t > 1.2 && Math.hypot(v.x, v.y, v.z) < 1) { this.st = 'leaveAngry'; }
+      const tp = this.body.translation();
+      if (tp.z > ARENA.maxZ + 0.6 || tp.y < -3) { this.sim.despawn(this, 'poof'); return; }
+      if (this.t > 1.2 && Math.hypot(v.x, v.y, v.z) < 1) { this.st = 'leaveAngry'; this.t = 0; }
     } else if (this.st === 'leaveHappy' || this.st === 'leaveAngry') {
       d[0] = this.st === 'leaveHappy' ? 2 : 3; d[3] = 0;
-      const tgt = this.t < 1.0 && this.st === 'leaveHappy' ? null : [DOOR.x, ARENA.maxZ + 2.5];
-      if (!tgt) { this.body.setLinvel({ x: 0, y: this.body.linvel().y, z: 0 }, true); return; }
-      const sp = this.st === 'leaveAngry' ? 3.6 : 2.4;
-      if (this.body.translation().z < ARENA.maxZ - 1.2) this.walkTo(DOOR.x, ARENA.maxZ - 1.2, sp, dt, 0.5);
-      else this.walkTo(tgt[0], tgt[1], sp, dt, 0.5);
-      if (this.body.translation().z > ARENA.maxZ + 2) this.sim.despawn(this);
+      this.done = true;
+      this.setLeaving(true);
+      if (this.t < 1.0 && this.st === 'leaveHappy') { this.body.setLinvel({ x: 0, y: this.body.linvel().y, z: 0 }, true); return; }
+      const sp = this.st === 'leaveAngry' ? 3.6 : 2.6;
+      const tp = this.body.translation();
+      // 문 앞까지 간 다음 밖으로. 도착 판정 없이 계속 걸음
+      const atDoor = Math.abs(tp.x - DOOR.x) < 0.75 && tp.z > ARENA.maxZ - 2.0;
+      if (atDoor) this.walkTo(DOOR.x, ARENA.maxZ + 4, sp, dt, 0.01);
+      else this.walkTo(DOOR.x, ARENA.maxZ - 0.9, sp, dt, 0.01);
+      if (tp.z > ARENA.maxZ + 1.6) { this.sim.despawn(this); return; }
+      // 끼어서 못 움직이면 정리
+      this.stuckT = (this.stuckT || 0) + dt;
+      if (this.stuckT > 1.5) {
+        const moved = this.lastP ? Math.hypot(tp.x - this.lastP.x, tp.z - this.lastP.z) : 1;
+        this.lastP = { x: tp.x, z: tp.z };
+        this.stuckT = 0;
+        this.stuckN = moved < 0.25 ? (this.stuckN || 0) + 1 : 0;
+        if (this.stuckN >= 3) { this.sim.despawn(this, 'poof'); return; }
+      }
+      if (this.t > 25) this.sim.despawn(this, 'poof');
     }
     // 화난 손님은 길막하는 사람을 밀쳐냄
   }
@@ -465,6 +506,9 @@ class StoreLogic {
 
   spawnCustomer() {
     if (this.queue.length >= QUEUE.length) return;
+    let alive = 0;
+    for (const e of this.sim.entities.values()) if (e.model === 'customer' && !e.done) alive++;
+    if (alive >= QUEUE.length + 1) return;
     const want = (this.rand() * ITEMS.length) | 0;
     const c = new Customer(this.sim, this, { x: DOOR.x, y: 0.85, z: ARENA.maxZ + 2.2 }, want, (this.rand() * tintCount) | 0, this.rand() < 0.5 ? 'jw' : 'chichi');
     this.sim.add(c);
@@ -476,7 +520,7 @@ class StoreLogic {
 
   customerAngry(c) {
     this.leaveQueue(c);
-    c.st = 'leaveAngry'; c.t = 0;
+    c.st = 'leaveAngry'; c.t = 0; c.done = true;
     this.angry++;
     this.money -= 2000;
     const t = c.body.translation();
@@ -494,6 +538,51 @@ class StoreLogic {
   }
   pop(t, txt, cls) { this.sim.emit({ t: 'pop', p: [t.x, t.y + 1.0, t.z], txt, c: cls }); }
 
+  // 플레이어 앞 진열대 번호 (없으면 -1)
+  dispAt(p, reach = 0.95) {
+    const t = p.body.translation();
+    const f = this.sim.facing(p);
+    let best = -1, bd = 1e9;
+    for (let i = 0; i < DISP_BOX.length; i++) {
+      const b = DISP_BOX[i];
+      const cx = clamp(t.x, b.x0, b.x1), cz = clamp(t.z, b.z0, b.z1);
+      const dx = cx - t.x, dz = cz - t.z, d = Math.hypot(dx, dz);
+      if (d > reach) continue;
+      if (d > 0.45 && (dx * f.x + dz * f.z) / d < -0.15) continue;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  preferEmpty(p) { return this.dispAt(p, 0.8) >= 0; }
+
+  // 들고 있는 상품은 꾹 눌러서 손님한테 건넬 수 있음
+  canGive(p, e) { return e.item !== undefined && e.kind === 'prop'; }
+  give(p, e) {
+    const t = p.body.translation();
+    let best = null, bd = 1e9;
+    for (const c of this.queue) {
+      if (c.heldBy || !c.body || !c.alive) continue;
+      const ct = c.body.translation();
+      const d = Math.hypot(ct.x - t.x, ct.z - t.z);
+      if (d > 3.1) continue;
+      const score = d + (c.want === e.item ? 0 : 10);
+      if (score < bd) { bd = score; best = c; }
+    }
+    if (!best) return 'place';
+    if (best.want !== e.item) {
+      const ct = best.body.translation();
+      this.sim.emit({ t: 'pop', p: [ct.x, ct.y + 1.3, ct.z], txt: '이거 말고요', c: 'honk' });
+      this.sim.emit({ t: 'sfx', n: 'buzz', p: [ct.x, ct.y, ct.z], v: 0.5 });
+      return 'keep';
+    }
+    p.holding = null;
+    e.heldBy = null;
+    e.thrownBy = p;
+    p.throwSeq++;
+    this.serve(best, e);
+    return 'ok';
+  }
+
   // 빈손으로 잡기 → 진열대/창고에서 꺼내기
   onGrabEmpty(p) {
     const t = p.body.translation();
@@ -503,17 +592,16 @@ class StoreLogic {
       this.sim.pickUp(p, e);
       return true;
     }
+    const di = this.dispAt(p);
     for (let i = 0; i < DISP.length; i++) {
       const d = DISP[i];
-      const dz = d.item === 'ice' ? 4.0 : d.z;
-      const inX = Math.abs(t.x - d.x) < d.w / 2 + 0.3;
-      const near = d.item === 'ice' ? (inX && Math.abs(t.z - dz) < 1.4) : d.z < -5 ? (inX && t.z < d.z + 1.4) : (inX && Math.abs(t.z - (-1.5)) < 1.5);
-      if (!near) continue;
+      if (i !== di) continue;
       if (this.stock[i] <= 0) { this.sim.emit({ t: 'sfx', n: 'buzz', p: [t.x, t.y, t.z], v: 0.4 }); this.sim.emit({ t: 'pop', p: [t.x, t.y + 1.4, t.z], txt: '품절', c: 'info' }); return true; }
       this.stock[i]--;
       if (this.stock[i] <= 0) this.sim.emit({ t: 'store', a: 'stock', i, v: 0 });
       const e = this.sim.spawnProp('item_' + d.item, { x: t.x, y: t.y + 1.2, z: t.z });
       e.item = ITEM_IDX[d.item];
+      e.giveable = true;
       this.sim.pickUp(p, e);
       return true;
     }
@@ -690,7 +778,7 @@ export const store = {
   id: 'store',
   title: '편의점',
   sub: '몬스터마트 · 야간 알바',
-  boss: '손님 오면 알아서 잘~\n비둘기 들어오면 내보내고',
+  boss: '손님 오면 알아서 잘~\n물건은 손님 앞에서 꾹 눌러서 건네요\n비둘기 들어오면 내보내고',
   music: 'store',
   camera: { bounds: { minX: -2.5, maxX: 2.5, minZ: -1.5, maxZ: 1.5, centerX: 0, centerZ: 0, pull: 0.3 }, minDist: 16, maxDist: 21, pitch: 0.95 },
   buildStatic,

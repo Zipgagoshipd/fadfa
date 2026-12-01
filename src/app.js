@@ -8,6 +8,8 @@ import { BIT } from './engine/input.js';
 import { Bot } from './dev/bot.js';
 import { device } from './engine/device.js';
 import { CHAR_BY_ID } from './config.js';
+import { gear, sameGear, addMoney, useItem, wallet } from './game/save.js';
+import { COS_BY_ID, PRANK_BY_ID, SLOTS, MAX_CARRY } from './game/catalog.js';
 
 // 앱 상태: title → lobby → game(results) → ...
 export class App {
@@ -81,8 +83,68 @@ export class App {
       onOnline: () => this.openOnline(),
       onLeave: () => this.toTitle(),
       onTouchJoin: () => this.touchJoin(),
+      onShop: (i) => this.openShop(i),
     });
+    this.refreshMyGear();
     this.syncFront();
+  }
+
+  // ───────── 지갑 / 장비 ─────────
+  // 내 기기 슬롯의 장비 정보를 대기실에 올림
+  refreshMyGear() {
+    this.lobby.slots.forEach((s, i) => {
+      if (!s || s.owner !== this.myId) return;
+      const g = gear(s.charId);
+      if (sameGear(g, s)) return;
+      if (this.role === 'host') { Object.assign(s, g); this.gearDirty = true; }
+      else if (this.client) {
+        const key = s.charId + JSON.stringify(g);
+        if (this.sentGear?.[i] === key && performance.now() - (this.sentGearT?.[i] || 0) < 1500) return;
+        this.sentGear = this.sentGear || {}; this.sentGearT = this.sentGearT || {};
+        this.sentGear[i] = key; this.sentGearT[i] = performance.now();
+        this.client.send({ t: 'slot', i, op: 'gear', arg: g });
+      }
+    });
+    if (this.gearDirty) { this.gearDirty = false; if (this.state === 'lobby') this.pushLobby(); }
+  }
+
+  isMine(i) {
+    const s = this.lobby.slots[i];
+    return !!(s && s.owner === this.myId);
+  }
+
+  openShop(i) {
+    if (this.state !== 'lobby' || !this.isMine(i)) return;
+    const s = this.lobby.slots[i];
+    if (this.shop) {
+      if (this.shop.slot !== i) this.screens.toast('줄 서세요');
+      return;
+    }
+    if (s.ready) this.slotAction(i, 'ready');
+    this.a.audio.sfx('doorbell', { vol: 0.6 });
+    this.front.focus(i);
+    this.shop = this.screens.shop({
+      slot: i, charId: s.charId, device: s.device,
+      onPreview: (cos, turn) => { this.front.setSlot(i, s.charId, false, cos); this.front.setTurn(i, turn); },
+      onChange: () => this.refreshMyGear(),
+      onClose: () => {
+        this.shop = null;
+        this.front.unfocus();
+        this.front.setTurn(i, 0);
+        this.refreshMyGear();
+        this.syncFront();
+      },
+    });
+  }
+
+  onItemUsed(ev) {
+    const s = this.lobby.slots[ev.slot];
+    if (!s) return;
+    if (this.role === 'host' && s.kit && s.kit.kind === ev.kind) {
+      s.kit.n = Math.max(0, s.kit.n - 1);
+      if (s.kit.n <= 0) s.kit = null;
+    }
+    if (s.owner === this.myId) useItem(s.charId, ev.kind);
   }
 
   // 휴대폰/태블릿: 이 기기 한 대 = 한 명
@@ -103,7 +165,10 @@ export class App {
   }
 
   syncFront() {
-    this.lobby.slots.forEach((s, i) => this.front.setSlot(i, s ? s.charId : null, s ? s.ready : false));
+    this.lobby.slots.forEach((s, i) => {
+      if (this.shop && this.shop.slot === i) return;
+      this.front.setSlot(i, s ? s.charId : null, s ? s.ready : false, s ? (s.cos || {}) : null);
+    });
   }
 
   pushLobby() {
@@ -128,7 +193,8 @@ export class App {
     const i = L.slots.findIndex((s) => !s);
     if (i < 0) { if (owner === 'host') this.screens.toast('다섯 명 꽉 참'); return; }
     const charId = this.freeChar(i, i, 1);
-    L.slots[i] = { owner, device, charId, ready: false, peerName: peerName || '' };
+    L.slots[i] = { owner, device, charId, ready: false, peerName: peerName || '', cos: {}, kit: null, money: 0 };
+    if (owner === 'host') Object.assign(L.slots[i], gear(charId));
     this.a.audio.sfx('join');
     this.front.honk(i);
     this.pushLobby();
@@ -139,9 +205,19 @@ export class App {
     const s = L.slots[i];
     if (!s || s.owner !== owner) return;
     if (op === 'pick' && !s.ready) {
+      if (this.shop && this.shop.slot === i) return;
       const cur = CHARACTERS.findIndex((c) => c.id === s.charId);
       s.charId = this.freeChar(i, cur + arg, arg) || s.charId;
+      if (owner === 'host') Object.assign(s, gear(s.charId));
+      else { s.cos = {}; s.kit = null; s.money = 0; }
       this.a.audio.sfx('click');
+    } else if (op === 'gear') {
+      const g = arg || {};
+      const cos = {};
+      for (const sl of SLOTS) { const id = g.cos && g.cos[sl.id]; if (id && COS_BY_ID[id] && COS_BY_ID[id].slot === sl.id) cos[sl.id] = id; }
+      s.cos = cos;
+      s.kit = g.kit && PRANK_BY_ID[g.kit.kind] && g.kit.n > 0 ? { kind: g.kit.kind, n: Math.min(MAX_CARRY, g.kit.n | 0) } : null;
+      s.money = Math.max(0, g.money | 0);
     } else if (op === 'ready') {
       s.ready = !s.ready;
       this.a.audio.sfx(s.ready ? 'stamp' : 'click');
@@ -180,11 +256,22 @@ export class App {
         if (this.role === 'host') this.hostSlotOp('host', i, op, arg);
         else this.client.send({ t: 'slot', i, op, arg });
       };
+      if (this.shop && this.shop.slot === i) {
+        // 상점 조작
+        if (Math.abs(s.mx) > 0.6 && this.devCool[device] <= 0) { this.shop.move(s.mx > 0 ? 1 : -1, 0); this.devCool[device] = 0.2; }
+        if (Math.abs(s.my) > 0.6 && this.devCool[device] <= 0) { this.shop.move(0, s.my > 0 ? 1 : -1); this.devCool[device] = 0.2; }
+        if (Math.abs(s.mx) < 0.3 && Math.abs(s.my) < 0.3) this.devCool[device] = 0;
+        if (s.pressed & (BIT.grab | BIT.jump)) this.shop.confirm();
+        if (s.pressed & BIT.honk) this.shop.alt();
+        if (s.pressed & (BIT.throw | BIT.item)) this.shop.close();
+        continue;
+      }
       if (Math.abs(s.mx) > 0.6 && this.devCool[device] <= 0) { send('pick', s.mx > 0 ? 1 : -1); this.devCool[device] = 0.25; }
       if (Math.abs(s.mx) < 0.3) this.devCool[device] = 0;
       if (s.pressed & (BIT.grab | BIT.jump)) send('ready');
       if (s.pressed & BIT.throw) send('leave');
       if (s.pressed & BIT.honk) send('honk');
+      if (s.pressed & BIT.item) this.openShop(i);
     }
   }
 
@@ -212,6 +299,28 @@ export class App {
         this.pushLobby();
         this.screens.toast('누가 나감');
       });
+      // 잠깐 끊김: 자리는 그대로 두고 입력만 멈춤
+      host.on('away', (pid) => {
+        this.lobby.peers = host.count;
+        this.lobby.slots.forEach((s) => { if (s && s.owner === pid) { s.away = true; s.ready = false; } });
+        if (this.session) this.session.remoteInputs.forEach((v, k) => { const r = this.session.roster.find((x) => x.slot === k); if (r && r.owner === pid) this.session.remoteInputs.set(k, { mx: 0, my: 0, held: 0, counters: v.counters }); });
+        this.pushLobby();
+        this.screens.toast('누가 연결 끊김');
+      });
+      // 같은 사람이 다시 들어옴: 자리 이어받기
+      host.on('rejoin', (oldPid, pid) => {
+        this.lobby.peers = host.count;
+        this.lobby.slots.forEach((s) => { if (s && s.owner === oldPid) { s.owner = pid; s.away = false; } });
+        if (this.session) for (const r of this.session.roster) if (r.owner === oldPid) r.owner = pid;
+        if (this.lastRoster) for (const r of this.lastRoster) if (r.owner === oldPid) r.owner = pid;
+        host.send(pid, { t: 'welcome', you: pid, l: this.lobby, rejoin: true });
+        if (this.state === 'game' && this.session && this.session.sim) {
+          host.send(pid, { t: 'day', day: this.stageIdx });
+          this.session.resyncFor(pid);
+        }
+        this.pushLobby();
+        this.screens.toast('다시 들어옴');
+      });
       host.on('msg', (pid, m) => this.hostMsg(pid, m));
     } catch (e) {
       this.netError = '연결 실패. 잠시 뒤 다시';
@@ -228,7 +337,7 @@ export class App {
       for (const a of m.s) {
         const r = this.session.roster.find((x) => x.slot === a[0]);
         if (!r || r.owner !== pid) continue;
-        this.session.remoteInputs.set(a[0], { mx: a[1], my: a[2], held: a[3], counters: [a[4], a[5], a[6], a[7]] });
+        this.session.remoteInputs.set(a[0], { mx: a[1], my: a[2], held: a[3], counters: [a[4], a[5], a[6], a[7], a[8]] });
       }
     }
   }
@@ -248,18 +357,31 @@ export class App {
     this.role = 'client';
     c.on('msg', (m) => this.clientMsg(m));
     c.on('bin', (b) => { if (this.session) this.session.clientBinary(b); });
-    c.on('close', () => { this.client = null; this.toTitle(); this.screens.toast('방장이 가게 문 닫음'); });
-    c.send({ t: 'hello' });
+    c.on('close', () => { this.client = null; this.netBadge(null); this.toTitle(); this.screens.toast('방장이랑 연결 끊김'); });
+    c.on('unstable', () => this.netBadge('연결 불안정'));
+    c.on('stable', () => this.netBadge(null));
+    c.on('reconnecting', () => this.netBadge('다시 연결 중…'));
+    c.on('reconnected', () => this.netBadge(null));
+  }
+
+  // 화면 위쪽 작은 연결 상태 표시
+  netBadge(text) {
+    let b = document.querySelector('.net-badge');
+    if (!text) { if (b) b.classList.remove('on'); return; }
+    if (!b) { b = document.createElement('div'); b.className = 'net-badge'; document.getElementById('app').appendChild(b); }
+    b.textContent = text;
+    b.classList.add('on');
   }
 
   clientMsg(m) {
     if (m.t === 'welcome') {
       this.myId = m.you;
       this.lobby = m.l;
-      this.enterLobby();
+      // 다시 들어온 경우 게임 중이면 방장이 판 정보를 다시 보내 줌
+      if (!m.rejoin || this.state !== 'game') this.enterLobby();
     } else if (m.t === 'lobby') {
       this.lobby = m.l;
-      if (this.state === 'lobby') this.pushLobby();
+      if (this.state === 'lobby') { this.pushLobby(); this.refreshMyGear(); }
     } else if (m.t === 'honk') this.front.honk(m.i);
     else if (m.t === 'day') { this.stageIdx = m.day; this.a.stageIndex = m.day; }
     else if (m.t === 'stage') {
@@ -277,6 +399,7 @@ export class App {
   leaveNet() {
     if (this.host) { this.host.close(); this.host = null; }
     if (this.client) { const c = this.client; this.client = null; c.close(); }
+    this.netBadge(null);
     this.lobby.code = null; this.lobby.peers = 0;
     this.role = 'host'; this.myId = 'host';
   }
@@ -291,12 +414,14 @@ export class App {
     this.session = new Session(this.a, this.role, net);
     this.a.session = this.session;
     this.session.onResults = (res) => this.onResults(res);
+    this.session.onItemUsed = (ev) => this.onItemUsed(ev);
   }
 
   roster() {
     return this.lobby.slots.map((s, i) => s && {
       slot: i, charId: s.charId, name: s.charId, owner: s.owner,
       local: s.owner === 'host', device: s.owner === 'host' ? s.device : null,
+      cos: s.cos || null, kit: s.kit ? { ...s.kit } : null,
     }).filter(Boolean);
   }
 
@@ -319,6 +444,19 @@ export class App {
 
   onResults(res) {
     this.lastResults = res;
+    // 내 기기 캐릭터 지갑에 몫 넣기 (같은 정산을 두 번 받지 않게)
+    let paid = [];
+    try { paid = JSON.parse(sessionStorage.getItem('mwm.paid') || '[]'); } catch (e) { paid = []; }
+    const fresh = !res.rid || !paid.includes(res.rid);
+    if (res.rid && fresh) { paid.push(res.rid); try { sessionStorage.setItem('mwm.paid', JSON.stringify(paid.slice(-30))); } catch (e) { /* 무시 */ } }
+    const mine = [];
+    for (const r of this.session.roster) {
+      if (!this.isMine(r.slot)) continue;
+      const delta = fresh && res.pay ? addMoney(r.charId, res.pay) : 0;
+      mine.push({ charId: r.charId, delta, money: wallet(r.charId).money });
+    }
+    res.mine = mine;
+    if (this.role === 'host') this.lobby.slots.forEach((s) => { if (s && s.owner === this.myId) Object.assign(s, gear(s.charId)); });
     const last = this.stageIdx >= STAGE_ORDER.length - 1;
     const st = STAGES[STAGE_ORDER[this.stageIdx]];
     this.screens.results(res, {
@@ -414,7 +552,7 @@ export class App {
     if (show) {
       const v = [...s.view.views.values()].find((x) => x.charId && x.slot === mine.slot);
       const ch = CHAR_BY_ID[mine.charId];
-      t.setPlayer(mine.charId, ch ? ch.color : '#fff', !!(v && v.st && v.st.carry > 0));
+      t.setPlayer(mine.charId, ch ? ch.color : '#fff', !!(v && v.st && v.st.carry > 0), v && v.st ? v.st.item : null, !!(v && v.st && v.st.giveable));
     }
   }
 

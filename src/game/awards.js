@@ -11,6 +11,8 @@ const AWARDS = [
   { key: 'dives', title: '슬라이딩 중독', desc: (v) => `${v}번 몸 날림`, min: 4 },
   { key: 'airTime', title: '체공왕', desc: (v) => `${v.toFixed(1)}초 공중 체류`, min: 4 },
   { key: 'distance', title: '그냥 뛰어다님', desc: (v) => `${Math.round(v)}m 달림`, min: 50 },
+  { key: 'pranked', title: '민폐 끼침', desc: (v) => `장난감으로 ${v}번 골탕`, min: 1 },
+  { key: 'pranks', title: '장난감 중독', desc: (v) => `장난감 ${v}개 씀`, min: 2 },
 ];
 const FALLBACK = [
   { title: '있었음', desc: () => '출근은 함' },

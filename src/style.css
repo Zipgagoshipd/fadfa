@@ -133,3 +133,14 @@ html, body { margin: 0; height: 100%; background: #0c0d10; overflow: hidden; col
 
 .css-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 1; display: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,.38) 100%); }
 body.q-low .css-vignette { display: block; }
+.nametag .it { display: none; }
+.nametag.has-item .it { display: inline-flex; align-items: center; gap: 1px; margin-left: 5px; padding-left: 5px; border-left: 2px solid rgba(0,0,0,.35); }
+.nametag .it img { width: 18px; height: 18px; margin: -3px 0 -4px; }
+.nametag .it b { font-weight: normal; font-size: 13px; }
+.nametag.giving::after { content: ''; position: absolute; left: -2px; right: -2px; bottom: -9px; height: 6px; border: 2px solid var(--ink); background: linear-gradient(90deg, var(--yellow) calc(var(--give, 0) * 100%), #fff 0); border-radius: 3px; }
+.npc-bubble.boss-bubble { font-family: var(--display); font-size: 22px; padding: 4px 14px 2px; border-width: 3.5px; transform-origin: bottom center; }
+@media (max-height: 520px) { .npc-bubble.boss-bubble { font-size: 15px; padding: 2px 9px 1px; } }
+.net-badge { position: fixed; left: 50%; top: 8px; transform: translate(-50%, -60px); z-index: 60; font-family: var(--display); font-size: 16px; color: #fff; background: #d7262b; border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); padding: 4px 14px 1px; transition: transform .2s; pointer-events: none; }
+.net-badge.on { transform: translate(-50%, 0); animation: netBlink 1s ease-in-out infinite alternate; }
+@keyframes netBlink { to { background: #b3161b; } }
+.slot.away { opacity: .6; }

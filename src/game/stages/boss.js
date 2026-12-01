@@ -10,9 +10,12 @@ import { mats, decal } from './common.js';
 import { lightPool } from '../batch.js';
 import { humanoidView } from '../npcs.js';
 import { mulberry32, clamp, formatWon } from '../../util/math.js';
+import { CHARACTERS, CHAR_BY_ID } from '../../config.js';
+import { Outfit } from '../cosmetics.js';
 
 const ARENA = { minX: -11, maxX: 11, minZ: -7.2, maxZ: 7 };
 const BOSS_SCALE = 2.9;
+const REAL_SCALE = 2.45; // 진짜 캐릭터 사장님은 얼굴이 화면에 들어오게 조금 작게
 const PRINTER = { x: -6.0, z: 4.6 };
 const FAX = { x: 6.2, z: 4.6 };
 
@@ -89,8 +92,70 @@ function makeMonitor() {
   return grp;
 }
 
+// 아무도 안 고른 캐릭터가 사장님
+const BOSS_LINES = {
+  angry: ['일 안 해?', '야', '정신 안 차려?', '월급 깎는다'],
+  hurt: ['아야', '억', '아 진짜', '누구야'],
+  laugh: ['ㅋㅋㅋㅋ', '어림없지', '회사가 장난이야?'],
+  dead: ['퇴근합니다'],
+  talk: ['자 회의하자', '잠깐 얘기 좀', '회식 가자~'],
+};
+function realBossView(ctx, ev, base) {
+  let face = 'neutral', lastSeq = -1, sayT = 0;
+  const stamp = makeStamp();
+  const info = CHAR_BY_ID[base];
+  const v = humanoidView(ctx, ev, {
+    base, scale: REAL_SCALE, center: 0.835 * BOSS_SCALE / REAL_SCALE, style: info ? info.style : 2, plain: true, bubble: true,
+    state(view, st, d) {
+      const f = FACES[d[2]] || 'neutral';
+      if (f !== face) {
+        face = f;
+        const lines = BOSS_LINES[f];
+        if (lines) {
+          view.bubble.innerHTML = `<span>${lines[(Math.random() * lines.length) | 0]}</span>`;
+          view.bubble.dataset.show = '1';
+          sayT = f === 'dead' ? 99 : f === 'angry' ? 1.4 : 1.8;
+        }
+        if (f === 'hurt') view.hurtT = 0.25;
+      }
+      st.honk = d[3] === 4 || face === 'angry' ? 1 : 0;
+      st.carry = d[3] === 2 ? 1 : 0;
+      st.knocked = d[3] === 9;
+      st.emote = face === 'laugh' ? 4 : 0;
+      if (d[5] !== lastSeq) { if (lastSeq >= 0) view.anim.triggerThrow(); lastSeq = d[5]; }
+    },
+    update(view, dt) {
+      if (sayT > 0) { sayT -= dt; if (sayT <= 0) view.bubble.dataset.show = '0'; }
+      view.outfit.update(dt, view.data[1] / 20, false);
+      // 맞으면 움찔
+      view.hurtT = Math.max(0, (view.hurtT || 0) - dt);
+      const k = view.hurtT / 0.25;
+      view.rig.model.position.x = Math.sin(k * 40) * 0.05 * k;
+    },
+  });
+  v.outfit = new Outfit(v.rig, base);
+  v.outfit.set({ head: 'crown', body: 'tie' });
+  v.rig.handBoneR.add(stamp);
+  stamp.position.set(0, 0.08, 0.04);
+  stamp.rotation.x = Math.PI;
+  v.bubble.classList.add('boss-bubble');
+  const disp = v.dispose;
+  v.dispose = () => { v.outfit.dispose(); disp(); };
+  return v;
+}
+
+function makeStamp() {
+  const stamp = new THREE.Group();
+  const stMat = new THREE.MeshStandardMaterial({ color: 0x5a2a12, roughness: 0.5 });
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.22, 10), stMat); handle.position.y = 0.12; stamp.add(handle);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), stMat); knob.position.y = 0.24; stamp.add(knob);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 18), new THREE.MeshStandardMaterial({ color: 0xc42020, roughness: 0.4 })); stamp.add(base);
+  return stamp;
+}
+
 defineNpc('boss', {
   build(ctx, ev) {
+    if (ev.init && ev.init.base && CHAR_BY_ID[ev.init.base]) return realBossView(ctx, ev, ev.init.base);
     let face = 'neutral', lastSeq = -1;
     const stamp = new THREE.Group();
     const stMat = new THREE.MeshStandardMaterial({ color: 0x5a2a12, roughness: 0.5 });
@@ -127,9 +192,10 @@ defineNpc('boss', {
 });
 
 class BossEnt extends Ent {
-  constructor(sim, logic, pos) {
+  constructor(sim, logic, pos, base) {
     super(sim, 'npc', 'boss');
     this.logic = logic;
+    this.init = { base: base || null };
     const R = RAPIER;
     this.body = sim.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(pos.x, pos.y, pos.z));
     const cd = R.ColliderDesc.capsule(1.45, 0.95).setTranslation(0, 0.25, 0).setCollisionGroups(GROUPS.npc).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS).setFriction(0.5);
@@ -280,7 +346,11 @@ class BossLogic {
     this.hp = this.hpMax;
     this.money = 0;
     this.playing = false;
-    this.boss = sim.add(new BossEnt(sim, this, { x: 0, y: 0.835 * BOSS_SCALE, z: -4.4 }));
+    // 사장님 = 플레이어가 안 고른 캐릭터 중 하나 (다 골랐으면 모니터 머리)
+    const used = new Set((opts.roster || []).map((r) => r.charId));
+    const free = CHARACTERS.filter((c) => !used.has(c.id));
+    const base = free.length ? free[Math.floor(this.rand() * free.length)].id : null;
+    this.boss = sim.add(new BossEnt(sim, this, { x: 0, y: 0.835 * BOSS_SCALE, z: -4.4 }, base));
     this.bx = 0; this.bz = -4.4;
     this.atkT = 4;
     this.state = 'idle'; this.st = 0;
@@ -638,7 +708,7 @@ export const boss = {
   sub: '본사 옥상 · 사장님 면담',
   boss: '월급날이네요 ^^\n근데 회사 사정이 좀…',
   music: 'boss',
-  camera: { bounds: { minX: -2.5, maxX: 2.5, minZ: -3.2, maxZ: 0.5, centerX: 0, centerZ: -2.4, pull: 0.55 }, minDist: 21, maxDist: 25, pitch: 0.74 },
+  camera: { bounds: { minX: -2.5, maxX: 2.5, minZ: -3.2, maxZ: 0.5, centerX: 0, centerZ: -2.4, pull: 0.55 }, minDist: 21, maxDist: 25, pitch: 0.7, lift: 1.3 },
   buildStatic,
   createView: (ctx, refs) => new BossView(ctx, refs),
   createLogic: (sim, opts) => new BossLogic(sim, opts),

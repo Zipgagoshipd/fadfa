@@ -175,3 +175,35 @@ body.touch .slot .arr { width: 38px; height: 40px; }
   .sched-item b { font-size: 13px; }
   .receipt { width: 250px; }
 }
+
+/* 장난감 버튼 */
+.touch-ui .tb-item { display: none; width: calc(var(--bs) * .8); height: calc(var(--bs) * .8); right: calc(28px + var(--bs) + 22px); bottom: calc(40px + var(--bs) * 2.05); background: #7fe0c8; }
+.touch-ui.has-item .tb-item { display: grid; }
+.touch-ui .tb-item img { width: 78%; height: 78%; pointer-events: none; }
+.touch-ui .tb-item .n { position: absolute; right: -6px; bottom: -6px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--red); color: #fff; border: 2.5px solid var(--ink); font-family: var(--display); font-weight: normal; font-size: 13px; display: grid; place-items: center; pointer-events: none; }
+body.touch .slot.mine.filled .shopbtn { font-size: 15px; }
+@media (max-height: 520px) {
+  .lobby-scr .slots { bottom: 22px; }
+  .slot { height: 98px; }
+  .slot.filled .wallet { font-size: 11px; top: -12px; padding: 0 5px; }
+  .slot.filled .wallet b { font-size: 11px; }
+  .slot.mine.filled .shopbtn { font-size: 13px; bottom: -14px; padding: 2px 9px 0; }
+  .shop-modal { padding-right: 2vw; }
+  .shop-panel { width: 58vw; max-height: 96vh; padding: 8px 10px 8px; }
+  .shop-hd .ttl { font-size: 18px; }
+  .shop-hd .wal .won { font-size: 17px; }
+  .shop-tabs { margin: 5px 0 4px; }
+  .shop-tabs button { font-size: 15px; padding: 3px 12px 1px; }
+  .shop-subs button { font-size: 12px; padding: 2px 9px 0; }
+  .shop-subs { margin-bottom: 4px; }
+  .shop-grid { gap: 6px; }
+  .shop-grid .card img { width: 46px; height: 46px; }
+  .shop-grid .card .nm { font-size: 13px; }
+  .shop-grid .card .pr { font-size: 11px; }
+  .shop-grid .card .ds { display: none; }
+  .shop-foot { padding-top: 4px; margin-top: 3px; }
+  .shop-foot .btn.small { font-size: 14px; padding: 4px 12px 1px; }
+}
+.touch-ui .tb-grab span small { display: block; font-size: .62em; margin-top: 3px; opacity: .75; }
+.touch-ui.giveable .tb-grab { background: var(--yellow); }
+.touch-ui.giveable .tb-grab span { font-size: calc(var(--bs) * .22); text-align: center; }

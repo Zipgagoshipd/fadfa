@@ -62,7 +62,7 @@ export function humanoidView(ctx, ev, opts = {}) {
   const scale = (opts.scale || 1) * CHAR_SCALE;
   rig.model.scale.setScalar(scale);
   const tint = new THREE.Color(TINTS[(ev.init.tint || 0) % TINTS.length]);
-  rig.model.traverse((o) => {
+  if (!opts.plain) rig.model.traverse((o) => {
     if (!o.isMesh) return;
     if (/glass/i.test(o.name) || /glass/i.test(o.material?.name || '')) { o.visible = false; return; }
     if (/cloth/i.test(o.material?.name || '') || /cloth/i.test(o.name)) {
@@ -71,7 +71,7 @@ export function humanoidView(ctx, ev, opts = {}) {
     }
     if (opts.suit && /cloth/i.test(o.name)) o.material.color.setHex(0x2a2d34);
   });
-  const bag = opts.head ? opts.head() : makeBag('idle');
+  const bag = opts.plain ? new THREE.Group() : opts.head ? opts.head() : makeBag('idle');
   bag.position.set(0, 0.11, 0.015);
   rig.headBone.add(bag);
   const anim = new Animator(opts.style ?? 0, (ev.id % 17) * 1.3);

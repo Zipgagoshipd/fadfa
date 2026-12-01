@@ -5,6 +5,9 @@ import { CHAR_BY_ID } from '../config.js';
 import { P } from './sim.js';
 import { damp, clamp } from '../util/math.js';
 import { device } from '../engine/device.js';
+import { Outfit } from './cosmetics.js';
+import { prankFromCode, PRANK_BY_ID } from './catalog.js';
+import { prankIcon } from './items.js';
 
 export const NPCS = {}; // model → { build(init, ctx) → view {root, apply(state), update(dt), dispose()} }
 export function defineNpc(key, def) { NPCS[key] = def; }
@@ -36,6 +39,9 @@ export class ClientSource {
     this.delay = 0.09;
   }
   push(snap) {
+    // 순서 상관없는 연결이라 늦게 온 옛날 스냅샷은 버림
+    const lastS = this.snaps[this.snaps.length - 1];
+    if (lastS && snap.t <= lastS.t) return;
     const now = performance.now() / 1000;
     const off = snap.t - now;
     if (this.offset === null) this.offset = off;
@@ -116,6 +122,8 @@ export class PlayerView {
     this.root.add(this.inner);
     this.inner.add(this.rig.model);
     this.rig.model.position.y = -P.center;
+    this.outfit = new Outfit(this.rig, this.charId);
+    this.outfit.set(ev.init.cos || {});
     ctx.scene.add(this.root);
     // 바닥 링
     this.ring = new THREE.Group();
@@ -137,7 +145,11 @@ export class PlayerView {
     this.tag = document.createElement('div');
     this.tag.className = 'nametag';
     this.tag.style.setProperty('--c', info.color);
-    this.tag.textContent = info.name;
+    this.tag.innerHTML = `<span class="nm"></span><span class="it"></span>`;
+    this.tag.querySelector('.nm').textContent = info.name;
+    this.tagItem = this.tag.querySelector('.it');
+    this.itemCode = -1;
+    this.boostT = 0;
     ctx.overlay.appendChild(this.tag);
     this.groundY = 0;
     this.lastThrow = -1;
@@ -162,13 +174,22 @@ export class PlayerView {
     st.dive = !!(d[0] & 8);
     st.push = !!(d[0] & 16);
     st.struggle = d[0] & 32 ? 1 : 0;
-    st.carry = d[1];
+    st.carry = d[1] === 3 ? 1 : d[1];
+    st.giveable = d[1] === 3;
+    const give = (d[10] >> 1) / 127;
+    if (give !== this.give) {
+      this.give = give;
+      this.tag.classList.toggle('giving', give > 0);
+      this.tag.style.setProperty('--give', give.toFixed(2));
+    }
     st.honk = d[2] / 255;
     st.emote = d[3];
     st.speed = d[6] / 10;
     st.vy = (d[7] - 128) / 4;
     st.knockSpeed = d[8] / 10;
     st.yawRate = (d[9] - 128) / 20;
+    st.boost = !!(d[0] & 128);
+    if (d[11] !== this.itemCode) this.setItem(d[11]);
     if (this.lastThrow >= 0 && d[4] !== this.lastThrow) this.anim.triggerThrow();
     if (this.lastGrab >= 0 && d[5] !== this.lastGrab) this.anim.triggerGrab();
     this.lastThrow = d[4]; this.lastGrab = d[5];
@@ -184,6 +205,17 @@ export class PlayerView {
     this.inner.position.y = -0.42 * this.anim.wDive;
     const sq = this.anim.squash;
     this.inner.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+    this.outfit.update(dt, st.speed, !st.grounded && !st.knocked);
+    // 에너지 드링크: 발밑 번개
+    if (st.boost && !this.hidden) {
+      this.boostT -= dt;
+      if (this.boostT <= 0) {
+        this.boostT = 0.06;
+        const rp = this.root.position;
+        this.ctx.fx.sparks(rp.x, rp.y - 0.6, rp.z, 2, [1, 0.85, 0.2], 2.2);
+        if (st.speed > 3) this.ctx.fx.dust(rp.x, this.groundY, rp.z, 2, 0.5);
+      }
+    }
     // 링
     const onGround = !st.carried;
     this.ring.visible = onGround && !this.hidden;
@@ -227,12 +259,24 @@ export class PlayerView {
     } else this.footstepPhase = this.anim.phase;
   }
 
+  // 들고 온 장난감 표시 (이름표 옆)
+  setItem(code) {
+    this.itemCode = code;
+    const id = prankFromCode(code >> 4), n = code & 15;
+    this.st.item = id && n > 0 ? { id, n } : null;
+    if (!id || n <= 0) { this.tagItem.innerHTML = ''; this.tag.classList.remove('has-item'); return; }
+    const p = PRANK_BY_ID[id];
+    this.tagItem.innerHTML = `<img src="${prankIcon(id)}" alt="${p.name}"><b>${n}</b>`;
+    this.tag.classList.add('has-item');
+  }
+
   setHidden(h) {
     this.hidden = h;
     this.root.visible = !h;
   }
 
   dispose() {
+    this.outfit.dispose();
     this.ctx.scene.remove(this.root);
     this.ctx.scene.remove(this.ring);
     this.ctx.scene.remove(this.stars);
@@ -296,7 +340,8 @@ export class CameraRig {
     this.override = null;
   }
   setStage(cfg) {
-    Object.assign(this, cfg);
+    // 이전 스테이지 설정이 남지 않게 기본값부터
+    Object.assign(this, { pitch: 0.95, yaw: 0, minDist: 13, maxDist: 26, lift: 0, bounds: { minX: -10, maxX: 10, minZ: -8, maxZ: 8 }, override: null }, cfg);
     this.snap = true;
   }
   update(dt, points, fxShake = 0, time = 0) {
@@ -336,12 +381,13 @@ export class CameraRig {
     const d = this.dist * (1 - this.punch * 0.08);
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const cam = this.camera;
-    cam.position.set(this.target.x + Math.sin(this.yaw) * cp * d, this.target.y + sp * d, this.target.z + Math.cos(this.yaw) * cp * d);
+    const lift = this.lift || 0;
+    cam.position.set(this.target.x + Math.sin(this.yaw) * cp * d, this.target.y + sp * d + lift, this.target.z + Math.cos(this.yaw) * cp * d);
     const sh = fxShake * fxShake * 0.35;
     if (sh > 0.001) {
       cam.position.x += (Math.sin(time * 71) + Math.sin(time * 37)) * sh;
       cam.position.y += (Math.sin(time * 53) + Math.sin(time * 29)) * sh;
     }
-    cam.lookAt(this.target.x, this.target.y + 0.6, this.target.z);
+    cam.lookAt(this.target.x, this.target.y + 0.6 + lift, this.target.z);
   }
 }

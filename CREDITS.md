@@ -76,3 +76,17 @@ Interface Sounds, UI Audio, Impact Sounds, Digital Audio, RPG Audio 팩에서 �
 | tick | clock-tick-01.flac | pbimal | https://freesound.org/people/pbimal/sounds/534094/ |
 | whistlelong | Referee whistle blow, gymnasium.wav | SpliceSound | https://freesound.org/people/SpliceSound/sounds/218318/ |
 | win | Achievement Happy Beeps Jingle | CogFireStudios | https://freesound.org/people/CogFireStudios/sounds/619838/ |
+| fart | Whoopee Cushion | FlashTrauma | https://freesound.org/people/FlashTrauma/sounds/398284/ |
+| fart | wet fart.mp3 | kuchtaa | https://freesound.org/people/kuchtaa/sounds/555418/ |
+| fart | Bad Chili Fart.wav | deleted_user_1391979 | https://freesound.org/people/deleted_user_1391979/sounds/94989/ |
+| squeak | Squeaky Toy #1 | Breviceps | https://freesound.org/people/Breviceps/sounds/468443/ |
+| squeak | *squeak* | Froey_ | https://freesound.org/people/Froey_/sounds/722772/ |
+| gulp | Drink / Drinking liquid | Breviceps | https://freesound.org/people/Breviceps/sounds/445970/ |
+| gulp | heavy_swallow.wav | Mikes-MultiMedia | https://freesound.org/people/Mikes-MultiMedia/sounds/368711/ |
+| slip | Retro, Slipping | LilMati | https://freesound.org/people/LilMati/sounds/495646/ |
+| canopen | BeerCanOpening.aif | gleepglop | https://freesound.org/people/gleepglop/sounds/61392/ |
+| buy | Purchase Ka-Ching | Qvantor | https://freesound.org/people/Qvantor/sounds/878619/ |
+| splash | SPLASH.wav | petenice | https://freesound.org/people/petenice/sounds/9508/ |
+| splash | Splash | swordofkings128 | https://freesound.org/people/swordofkings128/sounds/398032/ |
+| airhorn | Airhorn | jacksonacademyashmore | https://freesound.org/people/jacksonacademyashmore/sounds/414208/ |
+| peel | banana - tear 05.wav | Anthousai | https://freesound.org/people/Anthousai/sounds/398763/ |

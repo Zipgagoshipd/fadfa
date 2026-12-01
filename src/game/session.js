@@ -5,6 +5,7 @@ import { STAGES } from './stages/index.js';
 import { encodeSnapshot, decodeSnapshot } from '../net/codec.js';
 import { NET } from '../config.js';
 import { computeAwards } from './awards.js';
+import { ItemSystem } from './items.js';
 
 const STEP = 1 / 60;
 
@@ -36,6 +37,9 @@ export class Session {
   // ─────────── 호스트 ───────────
   startStage(stageId, roster, seed = (Math.random() * 1e9) | 0) {
     this.roster = roster.map((r) => ({ ...r }));
+    this.stageId = stageId;
+    this.seed = seed;
+    this.lastRes = null;
     const stage = STAGES[stageId];
     this.stage = stage;
     if (this.sim) { this.sim.dispose(); this.sim = null; }
@@ -43,7 +47,9 @@ export class Session {
     if (this.net) this.net.broadcast({ t: 'stage', id: stageId, seed, roster: this.roster.map(slim), total: this.totalMoney });
     const sim = new Sim({ playerCount: this.roster.length });
     this.sim = sim;
+    sim.items = new ItemSystem(sim);
     sim.onEvent((ev) => {
+      if (ev.t === 'useitem' && this.onItemUsed) this.onItemUsed(ev);
       this.view.handle(ev);
       if (this.net) this.evBatch.push(ev);
     });
@@ -53,9 +59,10 @@ export class Session {
     sim.stage = this.logic;
     const pts = this.logic.spawnPoints(this.roster.length);
     this.roster.forEach((r, i) => {
-      const p = sim.spawnPlayer({ slot: r.slot, charId: r.charId, name: r.name }, pts[i]);
+      const p = sim.spawnPlayer({ slot: r.slot, charId: r.charId, name: r.name, cos: r.cos || null }, pts[i]);
       r.ent = p;
       p.frozen = true;
+      sim.items.setKit(p, r.kit);
     });
     this.view.setSource(new HostSource(sim));
     this.setPhase(stage.noIntro ? 'play' : 'intro');
@@ -142,6 +149,9 @@ export class Session {
   finish() {
     const res = this.logic.results();
     gradeResult(res);
+    // 엔빵: 1인당 몫 (10원 단위)
+    res.payN = Math.max(1, this.roster.length);
+    res.pay = Math.trunc(res.money / res.payN / 10) * 10;
     const players = this.roster.map((r) => ({ slot: r.slot, charId: r.charId, stats: r.ent ? r.ent.stats : {} }));
     res.awards = computeAwards(players, res);
     this.totalMoney += res.money;
@@ -155,9 +165,24 @@ export class Session {
       r.ent.emote = res.pass ? 1 + ((r.slot * 7 + 3) % 5) : 0;
       if (!res.pass) this.sim.knock(r.ent, { x: Math.random() - 0.5, z: 1 }, 1, 2, { force: true, time: 99, silent: true });
     }
+    res.rid = Math.random().toString(36).slice(2, 10);
+    this.lastRes = res;
     if (this.net) { this.net.broadcast({ t: 'ev', l: this.evBatch }); this.evBatch = []; this.net.broadcast({ t: 'results', r: res }); }
     if (this.onResults) this.onResults(res);
     if (this.app.audio) this.app.audio.music(res.pass ? 'win' : 'lose');
+  }
+
+  // 다시 들어온 손님한테 지금 판 상태 통째로 보내기
+  resyncFor(pid) {
+    const sim = this.sim;
+    if (!this.net || !sim) return;
+    this.net.send(pid, { t: 'stage', id: this.stageId, seed: this.seed, roster: this.roster.map(slim), total: this.totalMoney - (this.phase === 'results' && this.lastRes ? this.lastRes.money : 0) });
+    const l = [];
+    for (const e of sim.entities.values()) l.push(sim.spawnEvent(e));
+    l.push({ t: 'phase', ph: this.phase === 'results' ? 'end' : this.phase });
+    l.push({ t: 'hud', ...this.logic.hud(), phase: this.phase });
+    this.net.send(pid, { t: 'ev', l });
+    if (this.phase === 'results' && this.lastRes) this.net.send(pid, { t: 'results', r: this.lastRes });
   }
 
   // ─────────── 클라이언트 ───────────
@@ -179,6 +204,7 @@ export class Session {
     if (msg.t === 'stage') this.clientStage(msg);
     else if (msg.t === 'ev') {
       for (const ev of msg.l) {
+        if (ev.t === 'useitem' && this.onItemUsed) this.onItemUsed(ev);
         if (ev.t === 'phase') this.setPhase(ev.ph, ev);
         else if (ev.t === 'hud') { this.view.handle(ev); this.app.hud.update(ev); }
         else this.view.handle(ev);

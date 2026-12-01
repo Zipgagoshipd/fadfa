@@ -15,6 +15,8 @@ const SFX = {
   print: [0.45, 0.08], paper: [0.45, 0.1], join: [0.5, 0], leave: [0.45, 0], ready: [0.5, 0], error: [0.5, 0], doorbell: [0.55, 0],
   register: [0.6, 0.03], splat: [0.6, 0.12], flap: [0.5, 0.12], coo: [0.55, 0.06], stomp: [0.95, 0.05], laser: [0.7, 0],
   glitch: [0.5, 0.1], fax: [0.55, 0], cannon: [0.9, 0.04], cheer: [0.55, 0], clown: [0.6, 0.05],
+  fart: [0.8, 0.12], squeak: [0.6, 0.1], splash: [0.75, 0.08], gulp: [0.55, 0.06], canopen: [0.55, 0.05], buy: [0.6, 0.02],
+  airhorn: [0.75, 0.03], slip: [0.6, 0.1], peel: [0.55, 0.1], equip: [0.5, 0.1],
 };
 // 캐릭터별 목소리 높낮이 (사람 목소리에만)
 const PITCH = { chichi: 1.0, jeong: 1.16, jw: 0.88, pig: 0.84, yang: 1.08 };

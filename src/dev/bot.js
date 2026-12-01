@@ -2,7 +2,7 @@
 export class Bot {
   constructor(seed = 1) {
     this.t = 0; this.seed = seed;
-    this.inp = { mx: 0, my: 0, held: 0, counters: [0, 0, 0, 0] };
+    this.inp = { mx: 0, my: 0, held: 0, counters: [0, 0, 0, 0, 0] };
     this.nextAct = 1 + (seed % 3);
     this.dir = 0;
   }
@@ -14,7 +14,7 @@ export class Bot {
     this.nextAct -= 1 / 60;
     if (this.nextAct <= 0) {
       this.nextAct = 0.8 + ((this.seed * 13 + Math.floor(this.t)) % 7) * 0.3;
-      const k = Math.floor(this.t * 3 + this.seed) % 4;
+      const k = Math.floor(this.t * 3 + this.seed) % 5;
       this.inp.counters[k] = (this.inp.counters[k] + 1) & 255;
     }
     return this.inp;

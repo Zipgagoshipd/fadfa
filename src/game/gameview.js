@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeEntView, CameraRig } from './view.js';
 import { Builder } from './build.js';
 import { batchStatic } from './batch.js';
+import { PrankFx } from './items.js';
 
 // 모든 클라이언트 공통: 엔티티 외형 관리 + 이벤트 연출 + 카메라
 export class GameView {
@@ -16,6 +17,7 @@ export class GameView {
     this.time = 0;
     this.focus = null;
     this.camPoints = [];
+    this.prankFx = new PrankFx(ctx);
   }
 
   buildStage(stage, seed, sim) {
@@ -99,6 +101,7 @@ export class GameView {
         break;
       }
       case 'hud': this.hudState = ev; break;
+      case 'useitem': break;
       default:
         if (this.stageView && this.stageView.onEvent) this.stageView.onEvent(ev);
     }
@@ -111,6 +114,7 @@ export class GameView {
   }
 
   fx(ev) {
+    if (this.prankFx.handle(ev, this.views)) return;
     const f = this.ctx.fx;
     const [x, y, z] = ev.p || [0, 0, 0];
     switch (ev.n) {
@@ -144,6 +148,7 @@ export class GameView {
     }
     if (this.stageView) this.stageView.update(dt, this.time, this.hudState);
     this.camRig.update(dt, camPts, this.ctx.fx.shakeAmt, this.time);
+    this.prankFx.update(dt);
     this.ctx.fx.update(dt, this.ctx.camera);
   }
 
@@ -162,6 +167,7 @@ export class GameView {
       this.stageGroup = null;
     }
     this.ctx.fx.clear();
+    this.prankFx.clear();
     this.hudState = null;
   }
 }

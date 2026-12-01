@@ -12,6 +12,7 @@ export const P = {
 };
 const HOLD_Y = 1.02; // 몸 중심에서 머리 위 들기 높이(물체 바닥까지)
 const GRAB_RANGE = 1.35;
+export const GIVE_T = 0.4; // 꾹 눌러 건네기
 
 let _id = 1;
 
@@ -125,7 +126,7 @@ export class PlayerEnt extends Ent {
     this.slot = info.slot;
     this.charId = info.charId;
     this.info = info;
-    this.init = { slot: info.slot, name: info.name };
+    this.init = { slot: info.slot, name: info.name, cos: info.cos || null };
     const R = RAPIER;
     this.yaw = pos.yaw || 0;
     const desc = R.RigidBodyDesc.dynamic().setTranslation(pos.x, (pos.y || 0) + P.center + 0.02, pos.z)
@@ -136,8 +137,13 @@ export class PlayerEnt extends Ent {
       .setCollisionGroups(GROUPS.player).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);
     this.collider = sim.world.createCollider(cd, this.body);
     sim.colEnt.set(this.collider.handle, this);
-    this.input = { mx: 0, my: 0, held: 0, counters: [0, 0, 0, 0] };
-    this.lastCounters = [0, 0, 0, 0];
+    this.input = { mx: 0, my: 0, held: 0, counters: [0, 0, 0, 0, 0] };
+    this.lastCounters = [0, 0, 0, 0, 0];
+    this.item = null; // { kind, n } 장난감
+    this.itemCD = 0;
+    this.boostT = 0;
+    this.boostMul = 1;
+    this.slick = 1;
     this.state = 'normal';
     this.stateT = 0;
     this.grounded = false;
@@ -166,7 +172,7 @@ export class PlayerEnt extends Ent {
     this.frozen = false;
     this.maxFallV = 0;
     this.desired = { x: 0, z: 0 };
-    this.stats = { delivered: 0, thrown: 0, knockedDown: 0, knockedOthers: 0, carriedTime: 0, carriedOthers: 0, honks: 0, broke: 0, dives: 0, airTime: 0, distance: 0 };
+    this.stats = { delivered: 0, thrown: 0, knockedDown: 0, knockedOthers: 0, carriedTime: 0, carriedOthers: 0, honks: 0, broke: 0, dives: 0, airTime: 0, distance: 0, pranks: 0, pranked: 0 };
     this.readBody(); this.record();
   }
 
@@ -177,9 +183,9 @@ export class PlayerEnt extends Ent {
   }
 
   consumePresses() {
-    const res = [0, 1, 2, 3].map((i) => this.pressed(i));
-    for (let i = 0; i < 4; i++) this.lastCounters[i] = this.input.counters[i];
-    return { jump: res[0], grab: res[1], throw: res[2], honk: res[3] };
+    const res = [0, 1, 2, 3, 4].map((i) => this.pressed(i));
+    for (let i = 0; i < 5; i++) this.lastCounters[i] = this.input.counters[i];
+    return { jump: res[0], grab: res[1], throw: res[2], honk: res[3], item: res[4] };
   }
 
   writeData() {
@@ -187,8 +193,8 @@ export class PlayerEnt extends Ent {
     const v = this.body ? this.body.linvel() : { x: 0, y: 0, z: 0 };
     const sp = Math.hypot(v.x, v.z);
     d[0] = (this.grounded ? 1 : 0) | (this.state === 'knocked' ? 2 : 0) | (this.state === 'carried' ? 4 : 0) |
-      (this.state === 'dive' ? 8 : 0) | (this.pushing ? 16 : 0) | (this.struggleT > 0 ? 32 : 0) | (this.frozen ? 64 : 0);
-    d[1] = this.heavy ? 2 : this.holding ? 1 : 0;
+      (this.state === 'dive' ? 8 : 0) | (this.pushing ? 16 : 0) | (this.struggleT > 0 ? 32 : 0) | (this.frozen ? 64 : 0) | (this.boostT > 0 ? 128 : 0);
+    d[1] = this.heavy ? 2 : this.holding ? (this.holding.giveable ? 3 : 1) : 0;
     d[2] = Math.round(clamp(this.honkT / 0.7, 0, 1) * 255);
     d[3] = this.emote;
     d[4] = this.throwSeq & 255;
@@ -197,7 +203,8 @@ export class PlayerEnt extends Ent {
     d[7] = Math.round(clamp(v.y * 4 + 128, 0, 255));
     d[8] = Math.round(clamp(Math.hypot(v.x, v.y, v.z) * 10, 0, 255));
     d[9] = Math.round(clamp(this.yawRate * 20 + 128, 0, 255));
-    d[10] = this.holding && this.holding.kind === 'player' ? 1 : 0;
+    d[10] = (this.holding && this.holding.kind === 'player' ? 1 : 0) | (this.giving ? Math.min(127, Math.round((this.giveT / GIVE_T) * 127)) << 1 : 0);
+    d[11] = this.item && this.item.n > 0 ? ((this.item.code & 15) << 4) | Math.min(15, this.item.n) : 0;
   }
 }
 
@@ -352,7 +359,7 @@ export class Sim {
     const p = this.players.find((q) => q.slot === slot);
     if (!p) return;
     p.input.mx = inp.mx; p.input.my = inp.my; p.input.held = inp.held;
-    for (let i = 0; i < 4; i++) p.input.counters[i] = inp.counters[i];
+    for (let i = 0; i < 5; i++) if (inp.counters[i] !== undefined) p.input.counters[i] = inp.counters[i];
   }
 
   groundCheck(p) {
@@ -439,9 +446,11 @@ export class Sim {
     // ── normal ──
     let mx = p.input.mx, mz = p.input.my;
     if (p.recover > 0) { mx *= 0.2; mz *= 0.2; }
-    let speed = P.speed * (p.speedMul ?? 1);
+    let speed = P.speed * (p.speedMul ?? 1) * p.boostMul;
     if (p.holding) speed *= p.holding.kind === 'player' ? 0.82 : 0.93;
     p.desired.x = mx * speed; p.desired.z = mz * speed;
+
+    if (presses.item && this.items) this.items.use(p);
 
     if (p.heavy) {
       // 무거운 물건은 별도 처리 (heavyStep). 여기선 점프/던지기 버튼만.
@@ -449,7 +458,7 @@ export class Sim {
       return;
     }
 
-    const accel = (grounded ? P.accelG : P.accelA) * (p.traction ?? 1);
+    const accel = (grounded ? P.accelG : P.accelA) * Math.min(p.traction ?? 1, p.slick);
     let dvx = p.desired.x - v.x, dvz = p.desired.z - v.z;
     const dl = Math.hypot(dvx, dvz), maxd = accel * dt;
     if (dl > maxd) { dvx *= maxd / dl; dvz *= maxd / dl; }
@@ -459,7 +468,7 @@ export class Sim {
     if (presses.jump) p.jumpBuf = 0.14; else p.jumpBuf = Math.max(0, p.jumpBuf - dt);
     if (grounded) { p.coyote = 0.1; p.diveUsed = false; } else p.coyote = Math.max(0, p.coyote - dt);
     if (p.jumpBuf > 0 && p.coyote > 0) {
-      vy = P.jumpV * (p.holding && p.holding.kind === 'player' ? 0.85 : 1);
+      vy = P.jumpV * (p.holding && p.holding.kind === 'player' ? 0.85 : 1) * (p.boostT > 0 ? 1.12 : 1);
       p.jumpBuf = 0; p.coyote = 0; p.jumpCut = false;
       const t = body.translation();
       this.emit({ t: 'sfx', n: 'jump', p: [t.x, t.y, t.z], s: p.slot });
@@ -478,10 +487,22 @@ export class Sim {
     }
     body.setRotation(yawQuat(p.yaw), true);
 
-    // 잡기 / 놓기
+    // 잡기 / 놓기 (건넬 수 있는 물건은 꾹 누르면 건네기, 짧게 누르면 놓기)
     if (presses.grab) {
-      if (p.holding) this.releaseHeld(p, 'place');
-      else this.tryGrab(p);
+      if (p.holding) {
+        if (this.stage && this.stage.canGive && this.stage.canGive(p, p.holding)) { p.giving = true; p.giveT = 0; }
+        else this.releaseHeld(p, 'place');
+      } else this.tryGrab(p);
+    }
+    if (p.giving) {
+      if (!p.holding) { p.giving = false; p.giveT = 0; }
+      else if (p.input.held & BIT.grab) {
+        p.giveT += dt;
+        if (p.giveT >= GIVE_T) {
+          p.giving = false; p.giveT = 0;
+          if (this.stage.give(p, p.holding) === 'place') this.releaseHeld(p, 'place');
+        }
+      } else { p.giving = false; p.giveT = 0; this.releaseHeld(p, 'place'); }
     }
     // 던지기 / 다이브
     if (presses.throw) {
@@ -588,6 +609,8 @@ export class Sim {
       if (score < bestScore) { bestScore = score; best = e; }
     }
     p.grabSeq++;
+    // 진열대/냉동고 바로 앞이면 지나가는 손님이나 동료보다 물건 꺼내기가 먼저
+    if (best && best.kind !== 'prop' && this.stage && this.stage.preferEmpty && this.stage.preferEmpty(p)) best = null;
     if (!best) {
       if (this.stage && this.stage.onGrabEmpty) return this.stage.onGrabEmpty(p);
       return false;
@@ -878,6 +901,7 @@ export class Sim {
     this.time += dt;
     this.tick++;
     for (const e of this.entities.values()) e.preStep(dt);
+    if (this.items) this.items.preStep(dt);
     for (const p of this.players) this.stepPlayer(p, dt);
     for (const e of this.entities.values()) if (e.carriers && e.carriers.length) this.heavyStep(e, dt);
     for (const p of this.players) {
@@ -925,6 +949,7 @@ export class Sim {
         if (this.stage && this.stage.onFellOut) this.stage.onFellOut(e); else this.despawn(e);
       }
     }
+    if (this.items) this.items.postStep(dt);
     for (const e of this.entities.values()) e.postStep(dt);
     if (this.stage && this.stage.postStep) this.stage.postStep(dt);
     for (const e of this.entities.values()) e.record();

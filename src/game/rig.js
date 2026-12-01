@@ -67,6 +67,20 @@ export class CharacterTemplate {
     const model = skeletonClone(this.scene);
     return new CharacterRig(this, model);
   }
+
+  // 정지 자세에서 뼈의 모델 공간 행렬 (꾸미기 아이템 붙일 때)
+  restMatrix(name) {
+    this._rest = this._rest || {};
+    if (this._rest[name]) return this._rest[name];
+    let bone = null;
+    this.scene.traverse((o) => { if (o.isBone && o.name === name) bone = o; });
+    if (!bone) throw new Error('bone missing ' + name);
+    this.scene.updateMatrixWorld(true);
+    const rootInv = new THREE.Matrix4().copy(this.scene.matrixWorld).invert();
+    const m = new THREE.Matrix4().multiplyMatrices(rootInv, bone.matrixWorld);
+    this._rest[name] = m;
+    return m;
+  }
 }
 
 export class CharacterRig {

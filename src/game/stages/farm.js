@@ -112,11 +112,26 @@ class Rooster extends NpcEnt {
     this.d = [0, 0];
     this.stun = 0;
     this.cool = 2;
+    this.windT = 0;
     this.impactSound = 'chicken';
-    this.charging = 0;
   }
-  onPicked(p) { this.carrier = p; p.speedMul = 0.45; this.sim.emit({ t: 'sfx', n: 'cluck', p: [this.cur.x, this.cur.y, this.cur.z] }); }
-  onReleased(p) { if (p) p.speedMul = 1; this.carrier = null; this.stun = 1.2; this.grabbable = this.stun > 0; }
+  onPicked(p) {
+    this.carrier = p; p.speedMul = 0.62; this.knocked = false;
+    this.sim.emit({ t: 'sfx', n: 'cluck', p: [this.cur.x, this.cur.y, this.cur.z] });
+  }
+  onReleased(p) { if (p) p.speedMul = 1; this.carrier = null; this.stun = 2.2; this.grabbable = true; }
+  // 몸날리기나 던진 물건에 맞으면 기절 (그동안 잡을 수 있음)
+  stunNow() {
+    if (this.stun > 0.5) return;
+    const t = this.body.translation();
+    this.stun = 4.5; this.grabbable = true; this.windT = 0;
+    this.body.setLinvel({ x: 0, y: 3.5, z: 0 }, true);
+    this.sim.emit({ t: 'fx', n: 'hit', p: [t.x, t.y + 0.6, t.z] });
+    this.sim.emit({ t: 'fx', n: 'feathers', p: [t.x, t.y + 0.4, t.z] });
+    this.sim.emit({ t: 'sfx', n: 'bonk', p: [t.x, t.y, t.z] });
+    this.sim.emit({ t: 'sfx', n: 'cluck', p: [t.x, t.y, t.z] });
+    this.sim.emit({ t: 'pop', p: [t.x, t.y + 1.6, t.z], txt: '기절', c: 'good' });
+  }
   preStep(dt) {
     super.preStep(dt);
     if (!this.body) return;
@@ -124,31 +139,78 @@ class Rooster extends NpcEnt {
     this.grounded = t.y < 1.1;
     if (this.heldBy) {
       this.holdT = (this.holdT || 0) + dt;
-      if (this.holdT > 3.2 && !inPen(t)) { const p = this.heldBy; this.sim.releaseHeld(p, 'drop'); this.sim.knock(p, { x: Math.random() - 0.5, z: 1 }, 6, 6, { force: true }); this.stun = 0; }
+      this.d[0] = 2;
+      if (this.holdT > 7 && !inPen(t)) { const p = this.heldBy; this.sim.releaseHeld(p, 'drop'); this.sim.knock(p, { x: Math.random() - 0.5, z: 1 }, 6, 6, { force: true }); this.stun = 0; this.grabbable = false; }
       return;
     }
     this.holdT = 0;
-    if (this.stun > 0) { this.stun -= dt; this.grabbable = true; this.d[0] = 2; if (this.stun <= 0) this.grabbable = false; return; }
+    // 몸날리기 판정은 거리로 (충돌 이벤트를 놓쳐도 잡히게)
+    for (const p of this.sim.players) {
+      if (p.state !== 'dive' || p.holding || p.heavy) continue;
+      const pt = p.body.translation();
+      if (Math.hypot(pt.x - t.x, pt.z - t.z) > 1.2 || Math.abs(pt.y - t.y) > 1.5) continue;
+      if (this.stun > 0 && p !== this.stunBy) {
+        p.state = 'normal'; p.stateT = 0;
+        this.sim.pickUp(p, this);
+        this.sim.emit({ t: 'fx', n: 'feathers', p: [t.x, t.y, t.z] });
+        return;
+      }
+      if (this.stun > 0) continue;
+      this.stunNow();
+      // 부딪힌 사람은 튕겨 나옴 → 잡기 버튼이나 한 번 더 몸날리기로 잡음
+      this.stunBy = p;
+      p.state = 'normal'; p.stateT = 0; p.recover = 0.25;
+      const pv = p.body.linvel();
+      p.body.setLinvel({ x: -pv.x * 0.3, y: 3, z: -pv.z * 0.3 }, true);
+      break;
+    }
+    if (this.stun > 0) {
+      this.stun -= dt; this.grabbable = true; this.knocked = true; this.d[0] = 0;
+      if (this.stunBy && this.stun < 4.1) this.stunBy = null;
+      const v = this.body.linvel();
+      this.body.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true);
+      if (this.stun <= 0) { this.grabbable = false; this.knocked = false; this.cool = 1.2; }
+      return;
+    }
+    this.knocked = false;
     this.grabbable = false;
     if (inPen(t)) { this.walkTo(0, -6, 0.8, dt, 0.5); this.d[0] = 1; return; }
     // 가장 가까운 플레이어 추격
     let near = null, nd = 1e9;
     for (const p of this.sim.players) {
-      if (p.state !== 'normal') continue;
+      if (p.state !== 'normal' || p.frozen) continue;
       const pt = p.body.translation();
       const d = Math.hypot(pt.x - t.x, pt.z - t.z);
       if (d < nd) { nd = d; near = p; }
     }
     this.cool -= dt;
+    // 공격 전에 날개 퍼덕이며 멈춤 (이때 몸날리면 됨)
+    if (this.windT > 0) {
+      this.windT -= dt;
+      this.d[0] = 2;
+      const v = this.body.linvel();
+      this.body.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z * 0.8 }, true);
+      if (this.windT <= 0) {
+        this.cool = 1.8;
+        if (near && nd < 1.7) {
+          const pt = near.body.translation();
+          this.sim.knock(near, { x: pt.x - t.x, z: pt.z - t.z }, 8, 5, { by: this });
+          this.sim.emit({ t: 'sfx', n: 'bonk', p: [pt.x, pt.y, pt.z] });
+        }
+        const f = near ? near.body.translation() : t;
+        const dx = f.x - t.x, dz = f.z - t.z, l = Math.hypot(dx, dz) || 1;
+        this.body.setLinvel({ x: dx / l * 7, y: 2.5, z: dz / l * 7 }, true);
+      }
+      return;
+    }
     if (near) {
       const pt = near.body.translation();
-      this.walkTo(pt.x, pt.z, nd < 3 ? 5.2 : 3.0, dt, 0.8);
-      this.d[0] = nd < 2.2 ? 2 : 0;
-      if (nd < 1.25 && this.cool <= 0) {
-        this.cool = 1.4;
-        this.sim.knock(near, { x: pt.x - t.x, z: pt.z - t.z }, 8.5, 5, { by: this });
-        this.sim.emit({ t: 'sfx', n: 'bonk', p: [pt.x, pt.y, pt.z] });
-        this.sim.emit({ t: 'sfx', n: 'cluck', p: [t.x, t.y, t.z] });
+      this.walkTo(pt.x, pt.z, nd < 3 ? 4.6 : 2.8, dt, 0.9);
+      this.d[0] = 0;
+      if (nd < 1.9 && this.cool <= 0) {
+        this.windT = 0.55;
+        this.sim.emit({ t: 'sfx', n: 'rooster', p: [t.x, t.y, t.z], v: 0.6 });
+        this.sim.emit({ t: 'sfx', n: 'flap', p: [t.x, t.y, t.z] });
       }
     }
   }
@@ -337,11 +399,12 @@ class FarmLogic {
         this.sim.pickUp(x, y);
         const t = y.body.translation();
         this.sim.emit({ t: 'fx', n: 'feathers', p: [t.x, t.y, t.z] });
-      } else if (x.kind === 'player' && x.state === 'dive' && y.model === 'rooster' && !y.stun) {
-        y.stun = 3.5;
-        const t = y.body.translation();
-        this.sim.emit({ t: 'fx', n: 'hit', p: [t.x, t.y + 0.6, t.z] });
-        this.sim.emit({ t: 'sfx', n: 'bonk', p: [t.x, t.y, t.z] });
+      } else if (x.kind === 'player' && x.state === 'dive' && y.model === 'rooster' && !(y.stun > 0)) {
+        y.stunNow();
+      } else if (y.model === 'rooster' && (x.kind === 'prop' || x.kind === 'npc') && x.thrownT < 1.2 && !x.heldBy && x.thrownBy) {
+        // 던진 물건(닭, 건초 등)에 맞아도 기절
+        const lv = x.lastVel;
+        if (Math.hypot(lv.x, lv.y, lv.z) > 5) y.stunNow();
       }
     }
   }
@@ -383,7 +446,8 @@ class FarmLogic {
     }
     this.inside = inside; this.goldIn = gold;
     const sIn = this.sheep && this.sheep.alive && !this.sheep.heldBy && inPen(this.sheep.body.translation());
-    if (sIn && !this.sheepIn) {
+    if (sIn && !this.sheepIn && !this.sheepPopped) {
+      this.sheepPopped = true;
       const t = this.sheep.body.translation();
       this.sim.emit({ t: 'pop', p: [t.x, t.y + 1, t.z], txt: '양계장 완성 +7,000', c: 'good big' });
       this.sim.emit({ t: 'farm', a: 'sheep' });
@@ -391,7 +455,8 @@ class FarmLogic {
     }
     this.sheepIn = sIn;
     const rIn = this.rooster && this.rooster.alive && !this.rooster.heldBy && inPen(this.rooster.body.translation());
-    if (rIn && !this.roosterIn) {
+    if (rIn && !this.roosterIn && !this.roosterPopped) {
+      this.roosterPopped = true;
       const t = this.rooster.body.translation();
       this.sim.emit({ t: 'pop', p: [t.x, t.y + 1.5, t.z], txt: '대장 검거 +5,000', c: 'good big' });
       this.sim.emit({ t: 'sfx', n: 'ding', p: [t.x, t.y, t.z] });
