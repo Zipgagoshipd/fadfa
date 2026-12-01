@@ -4,7 +4,6 @@ import '@fontsource/do-hyeon/400.css';
 import '@fontsource/nanum-gothic-coding/400.css';
 import '@fontsource/nanum-gothic-coding/700.css';
 import '@fontsource/gaegu/400.css';
-import '@fontsource/gaegu/700.css';
 import './style.css';
 import './ui/screens.css';
 import { Renderer } from './engine/renderer.js';
